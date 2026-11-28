@@ -339,6 +339,47 @@ class DxfPreview extends StatelessWidget {
   }
 }
 
+/// The rectangle (minX, minY, maxX, maxY) that holds every entity, arcs included (their true extent, not their whole circle).
+({double minX, double minY, double maxX, double maxY}) dxfBounds(
+    List<DxfEntity> entities) {
+  var minX = double.infinity, minY = double.infinity;
+  var maxX = -double.infinity, maxY = -double.infinity;
+  void add(double x, double y) {
+    minX = math.min(minX, x);
+    maxX = math.max(maxX, x);
+    minY = math.min(minY, y);
+    maxY = math.max(maxY, y);
+  }
+
+  for (final e in entities) {
+    switch (e) {
+      case DxfLine():
+        add(e.x1, e.y1);
+        add(e.x2, e.y2);
+      case DxfCircle():
+        add(e.cx - e.r, e.cy - e.r);
+        add(e.cx + e.r, e.cy + e.r);
+      case DxfArc():
+        final a0 = e.startDeg % 360;
+        var sweep = (e.endDeg % 360 - a0) % 360;
+        if (sweep <= 0) sweep += 360;
+        double rad(double d) => d * math.pi / 180;
+        add(e.cx + e.r * math.cos(rad(a0)), e.cy + e.r * math.sin(rad(a0)));
+        final a1 = a0 + sweep;
+        add(e.cx + e.r * math.cos(rad(a1)), e.cy + e.r * math.sin(rad(a1)));
+        // the extreme points of the circle that the arc passes through
+        for (var q = 0; q < 8; q++) {
+          final d = q * 90.0;
+          if (d >= a0 && d <= a1) {
+            add(e.cx + e.r * math.cos(rad(d)), e.cy + e.r * math.sin(rad(d)));
+          }
+        }
+    }
+  }
+  if (minX > maxX) return (minX: 0, minY: 0, maxX: 1, maxY: 1);
+  return (minX: minX, minY: minY, maxX: maxX, maxY: maxY);
+}
+
 class _DxfPainter extends CustomPainter {
   _DxfPainter(this.entities, this.color);
 
@@ -347,28 +388,24 @@ class _DxfPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    var maxX = 1.0, maxY = 1.0;
-    for (final e in entities) {
-      switch (e) {
-        case DxfLine():
-          maxX = math.max(maxX, math.max(e.x1, e.x2));
-          maxY = math.max(maxY, math.max(e.y1, e.y2));
-        case DxfCircle():
-          maxX = math.max(maxX, e.cx + e.r);
-          maxY = math.max(maxY, e.cy + e.r);
-        case DxfArc():
-          maxX = math.max(maxX, e.cx + e.r);
-          maxY = math.max(maxY, e.cy + e.r);
-      }
-    }
-    const m = 24.0;
-    final k =
-        math.min((size.width - 2 * m) / maxX, (size.height - 2 * m) / maxY);
-    Offset pt(double x, double y) => Offset(m + x * k, size.height - m - y * k);
+    final b = dxfBounds(entities);
+    final w = math.max(b.maxX - b.minX, 1e-6), h = math.max(b.maxY - b.minY, 1e-6);
+    final small = math.min(size.width, size.height);
+    // a margin of 10 % (at least 6 px, at most 24 px): a thumbnail uses its whole square
+    final m = (small * 0.10).clamp(6.0, 24.0);
+    final k = math.min((size.width - 2 * m) / w, (size.height - 2 * m) / h);
+    // centred in both directions, Y up
+    final ox = (size.width - w * k) / 2 - b.minX * k;
+    final oy = (size.height + h * k) / 2 + b.minY * k;
+    Offset pt(double x, double y) => Offset(ox + x * k, oy - y * k);
     final p = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
+      ..isAntiAlias = true
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      // fine lines on a thumbnail, a bit more on a large view
+      ..strokeWidth = small < 160 ? 1.2 : (small < 320 ? 1.6 : 2);
     for (final e in entities) {
       switch (e) {
         case DxfLine():
@@ -386,7 +423,6 @@ class _DxfPainter extends CustomPainter {
       }
     }
   }
-
   @override
   bool shouldRepaint(_DxfPainter old) =>
       old.entities != entities || old.color != color;
