@@ -1,24 +1,32 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' show Offset;
 
 import 'package:http/http.dart' as http;
 
 import '../models/box.dart';
+import '../models/box_project.dart';
 import 'ai_common.dart';
 
 /// One question the assistant asks the user.
 class BoxQuestion {
-  const BoxQuestion(this.id, this.text, this.kind, this.options, this.unit);
+  const BoxQuestion(this.id, this.text, this.kind, this.options, this.unit,
+      [this.arrow]);
 
   final String id;
   final String text;
 
-  /// `choice` (pick one of [options]), `number`, `text`, or `measure` (to be measured with the Caliper, in mm).
+  /// `choice` (pick one of [options]), `number`, `text`, `measure` (to be measured with the Caliper, in mm) or `photo`
+  /// (the assistant asks for one more photo).
   final String kind;
   final List<String> options;
   final String unit;
 
+  /// For a measure: where it is on the flat view of the board (null if it cannot be drawn there).
+  final MeasureArrow? arrow;
+
   bool get isMeasure => kind == 'measure';
+  bool get isPhoto => kind == 'photo';
 }
 
 /// What the assistant answered: a message, the questions, and the box as far as it is known.
@@ -27,6 +35,7 @@ class BoxReply {
     required this.message,
     required this.questions,
     required this.spec,
+    this.layout,
     required this.ready,
     required this.inputTokens,
     required this.outputTokens,
@@ -39,6 +48,9 @@ class BoxReply {
 
   /// The box so far; null while the three inside dimensions are not known.
   final BoxSpec? spec;
+
+  /// The flat view of the board with its parts, when the assistant drew one.
+  final BoardLayout? layout;
 
   /// The assistant thinks the box can be built as it is.
   final bool ready;
@@ -69,7 +81,13 @@ COMMENT TU CONDUIS LA CONVERSATION
 - Ce que tu dois savoir : ce qu'on met dans la boite (carte, modele ?, pile, ecran...), ou elle sera utilisee, ses dimensions interieures ou celles de la carte, ou sont les trous de fixation de la carte et leur diametre, quelles prises doivent etre accessibles (quelle face, quelle taille, a quelle hauteur), les vis souhaitees (M2, M2.5, M3, M4), la fixation (vis directe dans le plastique = "self_tap", insert a chaud = "insert", ecrou = "nut"), l'epaisseur des parois (2 mm par defaut), aeration, fixation murale.
 - Pour tout ce qui se MESURE (taille de la carte, position d'un trou, taille d'un connecteur, hauteur d'un composant), pose une question de type "measure" : l'utilisateur la mesurera avec son pied a coulisse et la valeur te reviendra en millimetres. Ne demande jamais de mesurer plus que necessaire. Si tu connais bien un modele standard (Arduino Uno, ESP32 DevKit, Raspberry Pi 4, Pi Pico...), annonce les valeurs que tu connais et demande confirmation plutot que de tout faire mesurer.
 - Questions a choix (type "choice") : donne les "options" courtes (ex. "M3", "M2.5", "M4" ; "Vis directe", "Insert a chaud", "Ecrou"). Pour les nombres libres : "number" avec l'unite. Pour le reste : "text".
-- Si l'utilisateur envoie des photos : decris ce que tu y vois d'utile (carte, connecteurs, trous) et dis ce qui reste a verifier.
+- Si l'utilisateur envoie des photos : decris ce que tu y vois d'utile (carte, connecteurs, trous) et dis ce qui reste a verifier. NOMME les connecteurs que tu reconnais et fais-les confirmer (ex. "Je vois 5 prises RJ45 sur le bord gauche, un connecteur d'alimentation et une barrette de broches : c'est bien ca ?", question "choice" avec options "Oui", "Non"). N'hesite pas a demander d'autres photos avec une question de type "photo" (le texte dit laquelle) : le DESSOUS de la carte (hauteur des soudures, composants dessous), chaque bord ou il y a des connecteurs (vue de face, bien a plat), un gros plan d'un connecteur douteux, la carte posee a cote d'une regle. Demande au plus 3 photos a la fois.
+
+LE PLAN A PLAT ET LES COTES A MESURER (le Caliper est au centre de l'application)
+- Des que tu as compris la carte (photos ou modele connu), dessine-la a plat vue de dessus dans "layout" : aspect = profondeur / largeur de la carte (carte plus longue que large : > 1) ; parts = ce qu'on y voit (trous de fixation "hole", connecteurs "connector", gros composants "component"), chacun avec un id court, un label tres court (ex. "RJ45", "USB", "M3"), shape "rect" ou "circle" et ses coins x0,y0,x1,y1 dans le repere de la carte : x de 0 (gauche) a 1 (droite), y de 0 (bord ARRIERE, en haut du dessin) a 1 (bord AVANT, en bas du dessin). Place les connecteurs aux bons endroits d'apres les photos. Mets le bord avec le plus de connecteurs vers l'AVANT.
+- Puis donne TOUTES les cotes a mesurer d'un coup, en questions de type "measure" dans le meme tour (pas une par une), dans un ordre logique : d'abord la carte (largeur, profondeur), ensuite les trous, ensuite les connecteurs. Chaque question "measure" porte une "arrow" : la fleche qui montre sur le plan a plat ce qu'il faut mesurer, avec x0,y0 (une extremite) et x1,y1 (l'autre) dans le meme repere 0..1. Exemples : largeur de la carte = fleche horizontale le long du bord du bas ; position d'un trou = fleche du bord de la carte jusqu'au centre du trou ; largeur d'un connecteur = fleche le long de lui. Si la cote ne se voit pas de dessus (hauteur d'un connecteur, epaisseur de la carte), mets "arrow" a null et dis dans le texte precisement ou poser le pied a coulisse. Reste raisonnable : 4 a 10 cotes, regroupe les connecteurs identiques (mesure-en un seul et deduis les autres si la carte est reguliere, en le disant).
+- Une fleche a TOUJOURS une longueur : ses deux extremites sont a des endroits differents du plan. Pour la distance du bord gauche au centre d'un trou, la fleche part du bord (x = 0) et va jusqu'au centre du trou (x = le centre du trou dans layout), a la hauteur y du trou. Pour la distance du bord avant au centre d'un trou, elle part de y = 1 jusqu'a y = le centre du trou, a la position x du trou. Verifie que chaque fleche tombe bien sur les pieces du layout qu'elle mesure.
+- Le texte d'une cote est court et sans ambiguite : "Largeur de la carte (bord a bord)", "Trou haut gauche : distance du bord gauche au centre du trou". Pas de nom de cote dans le texte : l'application leur donne les lettres A, B, C... dans l'ordre.
 - N'invente pas une mesure. Si une valeur manque, mets null et pose la question.
 
 LE PLAN (champ "spec", toujours renvoye en entier, avec null pour ce qui est inconnu)
@@ -98,19 +116,71 @@ Le champ "message" est court (une a trois phrases) : il n'a pas a repeter les qu
               'text': {'type': 'string'},
               'kind': {
                 'type': 'string',
-                'enum': ['choice', 'number', 'text', 'measure'],
+                'enum': ['choice', 'number', 'text', 'measure', 'photo'],
               },
               'options': {
                 'type': 'array',
                 'items': {'type': 'string'}
               },
               'unit': {'type': 'string'},
+              'arrow': _nullable({
+                'type': 'object',
+                'properties': {
+                  'x0': {'type': 'number'},
+                  'y0': {'type': 'number'},
+                  'x1': {'type': 'number'},
+                  'y1': {'type': 'number'},
+                },
+                'required': ['x0', 'y0', 'x1', 'y1'],
+                'additionalProperties': false,
+              }),
             },
-            'required': ['id', 'text', 'kind', 'options', 'unit'],
+            'required': ['id', 'text', 'kind', 'options', 'unit', 'arrow'],
             'additionalProperties': false,
           },
         },
         'ready': {'type': 'boolean'},
+        'layout': _nullable({
+          'type': 'object',
+          'properties': {
+            'aspect': {'type': 'number'},
+            'parts': {
+              'type': 'array',
+              'items': {
+                'type': 'object',
+                'properties': {
+                  'id': {'type': 'string'},
+                  'label': {'type': 'string'},
+                  'kind': {
+                    'type': 'string',
+                    'enum': ['hole', 'connector', 'component'],
+                  },
+                  'shape': {
+                    'type': 'string',
+                    'enum': ['rect', 'circle'],
+                  },
+                  'x0': {'type': 'number'},
+                  'y0': {'type': 'number'},
+                  'x1': {'type': 'number'},
+                  'y1': {'type': 'number'},
+                },
+                'required': [
+                  'id',
+                  'label',
+                  'kind',
+                  'shape',
+                  'x0',
+                  'y0',
+                  'x1',
+                  'y1'
+                ],
+                'additionalProperties': false,
+              },
+            },
+          },
+          'required': ['aspect', 'parts'],
+          'additionalProperties': false,
+        }),
         'spec': {
           'type': 'object',
           'properties': {
@@ -204,9 +274,20 @@ Le champ "message" est court (une a trois phrases) : il n'a pas a repeter les qu
           'additionalProperties': false,
         },
       },
-      'required': ['message', 'questions', 'ready', 'spec'],
+      'required': ['message', 'questions', 'ready', 'layout', 'spec'],
       'additionalProperties': false,
     };
+  }
+
+  static MeasureArrow? _arrowOf(Object? a) {
+    if (a is! Map) return null;
+    double? d(String k) => (a[k] as num?)?.toDouble();
+    final x0 = d('x0'), y0 = d('y0'), x1 = d('x1'), y1 = d('y1');
+    if (x0 == null || y0 == null || x1 == null || y1 == null) return null;
+    double c(double v) => v.clamp(0.0, 1.0);
+    final arrow = MeasureArrow(Offset(c(x0), c(y0)), Offset(c(x1), c(y1)));
+    // an arrow with no length shows nothing: better none than a dot
+    return (arrow.b - arrow.a).distance < 0.03 ? null : arrow;
   }
 
   /// Turns the model's JSON into a [BoxReply]. A spec without the three inside dimensions gives `spec == null`.
@@ -225,6 +306,7 @@ Le champ "message" est court (une a trois phrases) : il n'a pas a repeter les qu
           (q['kind'] ?? 'text').toString(),
           [for (final o in (q['options'] as List? ?? const [])) o.toString()],
           (q['unit'] ?? '').toString(),
+          _arrowOf(q['arrow']),
         ),
     ];
     BoxSpec? spec;
@@ -255,6 +337,7 @@ Le champ "message" est court (une a trois phrases) : il n'a pas a repeter les qu
       message: (j['message'] ?? '').toString(),
       questions: questions,
       spec: spec,
+      layout: BoardLayout.tryParse(j['layout']),
       ready: j['ready'] == true && spec != null,
       inputTokens: r.inputTokens,
       outputTokens: r.outputTokens,

@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -11,8 +10,10 @@ import '../ai/box_chat.dart';
 import '../ai/plate_vision.dart' show ApiKeyStore;
 import '../ble/caliper_client.dart';
 import '../models/box.dart';
+import '../models/box_project.dart';
 import '../models/gear.dart' show GearMesh, writeBinaryStl;
 import 'ai_model_picker.dart';
+import 'board_schematic.dart';
 import 'connection_chip.dart';
 import 'gear_details.dart' show shareBytes;
 import 'gear_widgets.dart' show GearViewer;
@@ -21,15 +22,19 @@ import 'plate_page.dart' show KeyDialog;
 import 'premium.dart';
 import 'tool_icons.dart';
 
-/// "Faire une boite": the user says (typing, voice, photos) what the box is for, the assistant asks what it needs, has the
-/// dimensions measured with the Caliper, and the box appears in 3D with its two STL files.
+/// "Faire une boite": the user says (typing, voice, photos) what the box is for, the assistant asks what it needs, draws the
+/// board flat and has every dimension measured with the Caliper, and the box appears in 3D with its two STL files.
+/// The project (name, conversation, plan) is kept on the phone from the first message.
 class BoxPage extends StatefulWidget {
-  const BoxPage({super.key, required this.client, this.network});
+  const BoxPage({super.key, required this.client, this.network, this.project});
 
   final CaliperClient client;
 
   /// For the tests: a fake network.
   final http.Client? network;
+
+  /// A saved project to carry on with.
+  final BoxProject? project;
 
   @override
   State<BoxPage> createState() => _BoxPageState();
@@ -46,11 +51,14 @@ class _BoxPageState extends State<BoxPage> {
   final List<_Bubble> _log = [];
   final List<Map<String, dynamic>> _history = []; // what the model gets back each turn
   final TextEditingController _input = TextEditingController();
+  final TextEditingController _name = TextEditingController();
   final ScrollController _scroll = ScrollController();
   final List<Uint8List> _photos = [];
   final Map<String, TextEditingController> _answers = {};
   final Map<String, String> _picked = {};
 
+  String _projectId = DateTime.now().microsecondsSinceEpoch.toString();
+  List<BoxProject> _projects = const [];
   AiModel _model = AiModel.standard;
   BoxReply? _reply;
   BoxSpec? _spec;
@@ -68,13 +76,27 @@ class _BoxPageState extends State<BoxPage> {
   static const _examples = [
     'Une boite pour un ESP32 DevKit',
     'Une boite pour un Arduino Uno',
-    'Une boite pour mon propre circuit imprime',
+    'Une boite pour une carte avec 5 prises RJ45',
     'Un boitier pour une batterie 18650',
   ];
 
   @override
+  void initState() {
+    super.initState();
+    final p = widget.project;
+    if (p != null) {
+      _restore(p);
+    } else {
+      BoxProjectStore.load().then((l) {
+        if (mounted) setState(() => _projects = l);
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _input.dispose();
+    _name.dispose();
     _scroll.dispose();
     for (final c in _answers.values) {
       c.dispose();
@@ -85,6 +107,87 @@ class _BoxPageState extends State<BoxPage> {
 
   String _n(double v) => v.toStringAsFixed(2).replaceAll('.', ',');
 
+  // ---- the project ----
+
+  String get _title => _name.text.trim().isEmpty ? 'Faire une boite' : _name.text.trim();
+
+  Future<void> _save({bool say = false}) async {
+    if (_name.text.trim().isEmpty) {
+      _name.text = _log.isEmpty
+          ? 'Boite'
+          : BoxProjectStore.autoName(_log.firstWhere((b) => b.fromUser).text);
+    }
+    await BoxProjectStore.save(BoxProject(
+      id: _projectId,
+      name: _name.text.trim(),
+      updatedAt: DateTime.now(),
+      history: _history,
+      log: [
+        for (final b in _log) {'u': b.fromUser, 't': b.text, 'p': b.photos}
+      ],
+      lastReply: _reply?.raw,
+      spec: _spec?.toJson(),
+      model: _model.id,
+      spent: _spent,
+    ));
+    if (!mounted) return;
+    setState(() {});
+    if (say) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Projet « ${_name.text.trim()} » enregistre.')));
+    }
+  }
+
+  void _restore(BoxProject p) {
+    _projectId = p.id;
+    _name.text = p.name;
+    _history
+      ..clear()
+      ..addAll(p.history);
+    _log
+      ..clear()
+      ..addAll([
+        for (final l in p.log)
+          _Bubble(l['u'] == true, (l['t'] ?? '').toString(),
+              photos: (l['p'] as num?)?.toInt() ?? 0)
+      ]);
+    _model = AiModel.byId(p.model);
+    _spent = p.spent;
+    if (p.lastReply != null) {
+      try {
+        _reply = BoxChat.parse(AiReply(p.lastReply!, 0, 0), model: _model);
+      } catch (_) {
+        _reply = null;
+      }
+    }
+    if (p.spec != null) {
+      try {
+        _setSpec(BoxSpec.fromJson(p.spec!));
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _rename() async {
+    final c = TextEditingController(text: _name.text);
+    final v = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Nom du projet'),
+        content: TextField(controller: c, autofocus: true),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, c.text.trim()),
+              child: const Text('OK')),
+        ],
+      ),
+    );
+    if (v == null || v.isEmpty || !mounted) return;
+    setState(() => _name.text = v);
+    await _save();
+  }
+
   // ---- sending ----
 
   /// What the user answered to the current questions, as lines of text, then what they typed.
@@ -93,12 +196,11 @@ class _BoxPageState extends State<BoxPage> {
     final r = _reply;
     if (r != null) {
       for (final q in r.questions) {
-        final a = q.kind == 'choice'
-            ? _picked[q.id]
-            : _answers[q.id]?.text.trim();
+        if (q.isPhoto) continue;
+        final a = q.kind == 'choice' ? _picked[q.id] : _answers[q.id]?.text.trim();
         if (a != null && a.isNotEmpty) {
-          lines.add('${q.text} : $a${q.kind == 'choice' || q.unit.isEmpty ? '' : ' ${q.unit}'}'
-              '${q.isMeasure ? ' mm' : ''}');
+          lines.add('${q.text} : $a'
+              '${q.isMeasure ? ' mm' : (q.kind == 'choice' || q.unit.isEmpty ? '' : ' ${q.unit}')}');
         }
       }
     }
@@ -123,7 +225,10 @@ class _BoxPageState extends State<BoxPage> {
     setState(() {
       _busy = true;
       _error = null;
-      _log.add(_Bubble(true, text, photos: photos.length));
+      _log.add(_Bubble(true, text.isEmpty ? '(photos)' : text, photos: photos.length));
+      if (_name.text.trim().isEmpty && text.isNotEmpty) {
+        _name.text = BoxProjectStore.autoName(text);
+      }
     });
     _toEnd();
     try {
@@ -138,17 +243,39 @@ class _BoxPageState extends State<BoxPage> {
       _history
         ..add({
           'role': 'user',
-          'content': photos.isEmpty ? text : '$text\n[${photos.length} photo(s) envoyee(s)]'
+          'content': photos.isEmpty
+              ? text
+              : '$text\n[${photos.length} photo(s) envoyee(s)]'
         })
         ..add({'role': 'assistant', 'content': reply.raw});
       await AiUsage.add(reply.costUsd, reply.inputTokens, reply.outputTokens);
       if (!mounted) return;
       _apply(reply);
+      await _save();
     } on PlateVisionException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Builds the 3D parts of [spec] (or lists why not) and keeps them for the screen.
+  void _setSpec(BoxSpec spec) {
+    var problems = spec.problems();
+    BoxParts? parts;
+    GearMesh? preview;
+    if (problems.isEmpty) {
+      try {
+        parts = buildBox(spec);
+        preview = boxPreview(parts, spec);
+      } catch (e) {
+        problems = ['$e'];
+      }
+    }
+    _spec = spec;
+    _parts = parts;
+    _preview = preview;
+    _problems = problems;
   }
 
   void _apply(BoxReply reply) {
@@ -159,27 +286,10 @@ class _BoxPageState extends State<BoxPage> {
     _picked.clear();
     _photos.clear();
     _input.clear();
-    BoxParts? parts;
-    GearMesh? preview;
-    var problems = const <String>[];
-    final spec = reply.spec ?? _spec; // keep the last good plan if this answer has none
-    if (spec != null) {
-      problems = spec.problems();
-      if (problems.isEmpty) {
-        try {
-          parts = buildBox(spec);
-          preview = boxPreview(parts, spec);
-        } catch (e) {
-          problems = ['$e'];
-        }
-      }
-    }
     setState(() {
       _reply = reply;
-      _spec = spec;
-      _parts = parts;
-      _preview = preview;
-      _problems = problems;
+      final spec = reply.spec ?? _spec; // keep the last good plan if this answer has none
+      if (spec != null) _setSpec(spec);
       _spent += reply.costUsd;
       _log.add(_Bubble(false, reply.message));
     });
@@ -226,8 +336,7 @@ class _BoxPageState extends State<BoxPage> {
           setState(() {
             _input.text =
                 before.isEmpty ? r.recognizedWords : '$before ${r.recognizedWords}';
-            _input.selection =
-                TextSelection.collapsed(offset: _input.text.length);
+            _input.selection = TextSelection.collapsed(offset: _input.text.length);
           });
         },
       );
@@ -284,31 +393,45 @@ class _BoxPageState extends State<BoxPage> {
 
   // ---- measuring ----
 
-  /// Measures the questions of kind `measure` that are still empty, one after the other with the Caliper.
+  List<BoxQuestion> get _measureQuestions =>
+      [for (final q in _reply?.questions ?? const <BoxQuestion>[]) if (q.isMeasure) q];
+
+  List<MeasureArrow?> get _arrows => [for (final q in _measureQuestions) q.arrow];
+
+  /// Measures every `measure` question with the Caliper, one after the other: the flat view shows the current one.
   Future<void> _measure() async {
-    final r = _reply;
-    if (r == null) return;
-    final qs = [for (final q in r.questions) if (q.isMeasure) q];
+    final qs = _measureQuestions;
+    final layout = _reply?.layout;
     if (qs.isEmpty) return;
+    final arrows = _arrows;
     final values = await Navigator.of(context).push<List<double?>>(
       MaterialPageRoute(
         builder: (c) => Scaffold(
-          appBar: AppBar(title: const Text('Mesures')),
+          appBar: AppBar(
+            title: Text(_title),
+            actions: [ConnectionChip(client: widget.client)],
+          ),
           body: GuidedMeasureFlow(
             client: widget.client,
-            contextTitle: 'Boite',
+            contextTitle: caliperTitle(_title),
             items: [
               for (var i = 0; i < qs.length; i++)
                 GuidedItem(
                   letter: String.fromCharCode(65 + i),
                   title: qs[i].text,
-                  how: 'Mesurez avec le pied a coulisse.',
-                  diagram: (ctx) => SizedBox(
-                    height: 110,
-                    child: Center(
-                        child: ToolIcon(ToolKind.box,
-                            size: 64, color: Theme.of(ctx).colorScheme.primary)),
-                  ),
+                  how: qs[i].arrow == null
+                      ? 'Cette cote ne se voit pas sur le plan : suivez le texte.'
+                      : 'Mesurez la fleche bleue du plan.',
+                  diagram: (ctx) => layout != null && qs[i].arrow != null
+                      ? BoardSchematic(
+                          layout: layout, arrows: arrows, current: i, height: 230)
+                      : SizedBox(
+                          height: 110,
+                          child: Center(
+                              child: ToolIcon(ToolKind.box,
+                                  size: 64,
+                                  color: Theme.of(ctx).colorScheme.primary)),
+                        ),
                 ),
             ],
             onDone: (v) => Navigator.of(c).pop(v),
@@ -321,8 +444,7 @@ class _BoxPageState extends State<BoxPage> {
       for (var i = 0; i < qs.length; i++) {
         final v = values[i];
         if (v != null) {
-          (_answers[qs[i].id] ??= TextEditingController()).text =
-              v.toStringAsFixed(2);
+          (_answers[qs[i].id] ??= TextEditingController()).text = v.toStringAsFixed(2);
         }
       }
     });
@@ -334,15 +456,66 @@ class _BoxPageState extends State<BoxPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Faire une boite'),
-        actions: [ConnectionChip(client: widget.client)],
+        title: GestureDetector(
+          onTap: _log.isEmpty ? null : _rename,
+          child: Text(_title, overflow: TextOverflow.ellipsis),
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Enregistrer le projet',
+            onPressed: () => _save(say: true),
+            icon: const Icon(Icons.bookmark_add_outlined),
+          ),
+          ConnectionChip(client: widget.client),
+        ],
       ),
       body: Column(
         children: [
+          _liveBar(context),
           Expanded(child: _content(context)),
           _inputBar(context),
         ],
       ),
+    );
+  }
+
+  /// The caliper is the centre of the screen: its reading, live, or the way to connect it.
+  Widget _liveBar(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: widget.client,
+      builder: (context, _) {
+        final c = widget.client;
+        final busy =
+            c.state == LinkState.scanning || c.state == LinkState.connecting;
+        return Container(
+          width: double.infinity,
+          color: scheme.surfaceContainerHighest,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Row(
+            children: [
+              Icon(Icons.straighten,
+                  size: 20, color: c.isLive ? scheme.primary : scheme.outline),
+              const SizedBox(width: 10),
+              if (c.isLive) ...[
+                Text(c.last?.text ?? '0.00',
+                    style: const TextStyle(
+                        fontFamily: 'Orbitron',
+                        fontSize: 22,
+                        fontWeight: FontWeight.w600)),
+                const SizedBox(width: 6),
+                Text(c.last?.unit ?? 'mm'),
+              ] else ...[
+                const Expanded(child: Text('Caliper non connecte')),
+                FilledButton.tonal(
+                  onPressed: busy ? null : c.connect,
+                  child: Text(busy ? 'Patientez...' : 'Connecter'),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -353,18 +526,29 @@ class _BoxPageState extends State<BoxPage> {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Center(child: ToolIcon(ToolKind.box, size: 72, color: scheme.primary)),
-          const SizedBox(height: 12),
+          Center(child: ToolIcon(ToolKind.box, size: 64, color: scheme.primary)),
+          const SizedBox(height: 8),
           Text('Quelle boite voulez-vous ?',
               style: text.titleLarge, textAlign: TextAlign.center),
           const SizedBox(height: 4),
           const Text('Dites-le, ecrivez-le ou envoyez une photo.',
               textAlign: TextAlign.center),
           const SizedBox(height: 16),
+          TextField(
+            controller: _name,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              labelText: 'Nom du projet',
+              hintText: 'Ex. Boitier switch RJ45',
+              border: OutlineInputBorder(),
+              suffixIcon: Icon(Icons.edit_outlined),
+            ),
+            onSubmitted: (_) => _save(say: true),
+          ),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            alignment: WrapAlignment.center,
             children: [
               for (final e in _examples)
                 ActionChip(
@@ -372,12 +556,39 @@ class _BoxPageState extends State<BoxPage> {
                     onPressed: () => setState(() => _input.text = e)),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           AiModelPicker(
             model: _model,
             onChanged: (m) => setState(() => _model = m),
             estimate: 'environ ${usd(_model.cost(4000, 3000))} par message',
           ),
+          if (_projects.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            Text('Mes projets', style: text.titleMedium),
+            for (final p in _projects)
+              Card(
+                child: ListTile(
+                  leading: ToolIcon(ToolKind.box, size: 26, color: scheme.primary),
+                  title: Text(p.name),
+                  subtitle: Text(_projectLine(p)),
+                  trailing: IconButton(
+                    tooltip: 'Supprimer',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () async {
+                      await BoxProjectStore.delete(p.id);
+                      final l = await BoxProjectStore.load();
+                      if (mounted) setState(() => _projects = l);
+                    },
+                  ),
+                  onTap: () => Navigator.of(context).pushReplacement(
+                      MaterialPageRoute<void>(
+                          builder: (_) => BoxPage(
+                              client: widget.client,
+                              network: widget.network,
+                              project: p))),
+                ),
+              ),
+          ],
         ],
       );
     }
@@ -395,8 +606,7 @@ class _BoxPageState extends State<BoxPage> {
         if (_error != null)
           Card(
             color: scheme.errorContainer,
-            child: Padding(
-                padding: const EdgeInsets.all(12), child: Text(_error!)),
+            child: Padding(padding: const EdgeInsets.all(12), child: Text(_error!)),
           ),
         if (!_busy && r != null) ..._questions(context, r),
         if (_spec != null) _boxCard(context),
@@ -408,6 +618,17 @@ class _BoxPageState extends State<BoxPage> {
           ),
       ],
     );
+  }
+
+  String _projectLine(BoxProject p) {
+    final d = p.updatedAt;
+    final date =
+        '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
+    final s = p.spec;
+    final size = s == null
+        ? 'en cours'
+        : '${((s['width'] as num?) ?? 0).round()} x ${((s['depth'] as num?) ?? 0).round()} x ${((s['height'] as num?) ?? 0).round()} mm';
+    return '$date   -   $size';
   }
 
   Widget _bubble(BuildContext context, _Bubble b) {
@@ -445,8 +666,27 @@ class _BoxPageState extends State<BoxPage> {
   List<Widget> _questions(BuildContext context, BoxReply r) {
     if (r.questions.isEmpty) return const [];
     final text = Theme.of(context).textTheme;
-    final hasMeasure = r.questions.any((q) => q.isMeasure);
+    final scheme = Theme.of(context).colorScheme;
+    final layout = r.layout;
+    final measures = _measureQuestions;
+    var letter = 0;
     return [
+      if (layout != null && measures.isNotEmpty)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                    '${measures.length} cote${measures.length > 1 ? 's' : ''} a mesurer',
+                    style: text.titleMedium),
+                const SizedBox(height: 8),
+                BoardSchematic(layout: layout, arrows: _arrows, height: 280),
+              ],
+            ),
+          ),
+        ),
       Card(
         child: Padding(
           padding: const EdgeInsets.all(12),
@@ -454,9 +694,32 @@ class _BoxPageState extends State<BoxPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               for (final q in r.questions) ...[
-                Text(q.text, style: text.titleSmall),
+                if (q.isMeasure)
+                  Row(children: [
+                    CircleAvatar(
+                      radius: 12,
+                      backgroundColor: scheme.primary,
+                      child: Text(String.fromCharCode(65 + letter++),
+                          style: TextStyle(
+                              color: scheme.onPrimary,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13)),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(q.text, style: text.titleSmall)),
+                  ])
+                else
+                  Text(q.text, style: text.titleSmall),
                 const SizedBox(height: 6),
-                if (q.kind == 'choice')
+                if (q.isPhoto)
+                  OutlinedButton.icon(
+                    onPressed: _photoMenu,
+                    icon: const Icon(Icons.add_a_photo_outlined),
+                    label: Text(_photos.isEmpty
+                        ? 'Ajouter la photo'
+                        : '${_photos.length} photo${_photos.length > 1 ? 's' : ''} prete${_photos.length > 1 ? 's' : ''}'),
+                  )
+                else if (q.kind == 'choice')
                   Wrap(spacing: 8, children: [
                     for (final o in q.options)
                       ChoiceChip(
@@ -474,16 +737,32 @@ class _BoxPageState extends State<BoxPage> {
                     decoration: InputDecoration(
                       isDense: true,
                       border: const OutlineInputBorder(),
-                      suffixText: q.isMeasure ? 'mm' : (q.unit.isEmpty ? null : q.unit),
+                      suffixText:
+                          q.isMeasure ? 'mm' : (q.unit.isEmpty ? null : q.unit),
+                      // the caliper's reading goes straight into the field
+                      suffixIcon: q.isMeasure && widget.client.isLive
+                          ? IconButton(
+                              tooltip: 'Prendre la mesure du Caliper',
+                              icon: const Icon(Icons.straighten),
+                              onPressed: () {
+                                final m = widget.client.last;
+                                if (m == null) return;
+                                setState(() => _answers[q.id]!.text =
+                                    m.mm.toStringAsFixed(2));
+                              },
+                            )
+                          : null,
                     ),
                   ),
                 const SizedBox(height: 12),
               ],
-              if (hasMeasure)
-                OutlinedButton.icon(
+              if (measures.isNotEmpty)
+                FilledButton.icon(
                   onPressed: _measure,
                   icon: const Icon(Icons.straighten),
-                  label: const Text('Mesurer avec le Caliper'),
+                  label: Text(measures.length == 1
+                      ? 'Mesurer avec le Caliper'
+                      : 'Mesurer les ${measures.length} cotes avec le Caliper'),
                 ),
             ],
           ),
@@ -519,8 +798,7 @@ class _BoxPageState extends State<BoxPage> {
                 style: text.bodySmall),
             const SizedBox(height: 8),
             if (_problems.isNotEmpty)
-              Text(_problems.join('\n'),
-                  style: TextStyle(color: scheme.error))
+              Text(_problems.join('\n'), style: TextStyle(color: scheme.error))
             else if (_preview != null) ...[
               GearViewer(mesh: _preview!, height: 240, yaw: 0.6, pitch: 0.9),
               const SizedBox(height: 8),
@@ -552,8 +830,9 @@ class _BoxPageState extends State<BoxPage> {
     final p = _parts;
     if (p == null) return;
     final lid = which == 'lid';
+    final base = caliperTitle(_title).replaceAll(' ', '_').toLowerCase();
     await shareBytes(
-      lid ? 'boite_couvercle.stl' : 'boite_socle.stl',
+      lid ? '${base}_couvercle.stl' : '${base}_socle.stl',
       writeBinaryStl(lid ? p.lid : p.base,
           header: lid ? 'Linea boite couvercle' : 'Linea boite socle'),
       'model/stl',
@@ -642,6 +921,3 @@ class _BoxPageState extends State<BoxPage> {
     );
   }
 }
-
-/// For the tests: the JSON a canned assistant would answer.
-String boxReplyJson(Map<String, dynamic> m) => jsonEncode(m);

@@ -1,0 +1,272 @@
+import 'dart:convert';
+
+import 'package:caliper_app/ai/ai_common.dart';
+import 'package:caliper_app/ai/box_chat.dart';
+import 'package:caliper_app/ble/caliper_client.dart';
+import 'package:caliper_app/models/box_project.dart';
+import 'package:caliper_app/ui/board_schematic.dart';
+import 'package:caliper_app/ui/box_page.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Map<String, dynamic> _reply({bool measures = true, bool photo = false}) => {
+      'message': 'Je vois 5 prises RJ45 sur le bord gauche.',
+      'questions': [
+        if (photo)
+          {
+            'id': 'ph',
+            'text': 'Photo du dessous de la carte, a plat.',
+            'kind': 'photo',
+            'options': [],
+            'unit': '',
+            'arrow': null
+          },
+        if (measures) ...[
+          {
+            'id': 'w',
+            'text': 'Largeur de la carte (bord a bord)',
+            'kind': 'measure',
+            'options': [],
+            'unit': 'mm',
+            'arrow': {'x0': 0.0, 'y0': 1.0, 'x1': 1.0, 'y1': 1.0}
+          },
+          {
+            'id': 'd',
+            'text': 'Profondeur de la carte',
+            'kind': 'measure',
+            'options': [],
+            'unit': 'mm',
+            'arrow': {'x0': 0.0, 'y0': 0.0, 'x1': 0.0, 'y1': 1.0}
+          },
+          {
+            'id': 'h',
+            'text': 'Hauteur des prises RJ45',
+            'kind': 'measure',
+            'options': [],
+            'unit': 'mm',
+            'arrow': null
+          },
+        ],
+      ],
+      'ready': false,
+      'layout': {
+        'aspect': 1.4,
+        'parts': [
+          for (var i = 0; i < 5; i++)
+            {
+              'id': 'rj$i',
+              'label': 'RJ45',
+              'kind': 'connector',
+              'shape': 'rect',
+              'x0': 0.0,
+              'y0': 0.1 + i * 0.17,
+              'x1': 0.2,
+              'y1': 0.24 + i * 0.17
+            },
+          {
+            'id': 'h1',
+            'label': 'M3',
+            'kind': 'hole',
+            'shape': 'circle',
+            'x0': 0.9,
+            'y0': 0.05,
+            'x1': 0.95,
+            'y1': 0.09
+          },
+        ],
+      },
+      'spec': {
+        'width': null,
+        'depth': null,
+        'height': null,
+        'wall': 2.0,
+        'floor': 2.0,
+        'lid': 2.5,
+        'screw': 'M3',
+        'fixing': 'self_tap',
+        'lid_screws': true,
+        'board': null,
+        'cutouts': [],
+      },
+    };
+
+String _envelope(Map<String, dynamic> reply) => jsonEncode({
+      'content': [
+        {'type': 'text', 'text': jsonEncode(reply)}
+      ],
+      'stop_reason': 'end_turn',
+      'usage': {'input_tokens': 1000, 'output_tokens': 500},
+    });
+
+MockClient _fake(Map<String, dynamic> Function() reply) =>
+    MockClient((req) async => http.Response(_envelope(reply()), 200,
+        headers: {'content-type': 'application/json; charset=utf-8'}));
+
+Future<void> _open(WidgetTester tester, Widget page) async {
+  tester.view.physicalSize = const Size(1080, 2640);
+  tester.view.devicePixelRatio = 2.75;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(MaterialApp(
+      theme: ThemeData.dark(),
+      home: KeyedSubtree(key: UniqueKey(), child: page))); // a new page each time
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({'anthropic_api_key': 'sk-ant-test'});
+  });
+
+  group('names', () {
+    test('a project name is made from the first message', () {
+      expect(BoxProjectStore.autoName('Une boite pour un ESP32 DevKit'),
+          'ESP32 DevKit');
+      expect(BoxProjectStore.autoName('Je veux une boite pour ma carte 5 RJ45'),
+          'Carte 5 RJ45');
+      expect(BoxProjectStore.autoName('   '), 'Boite');
+      expect(BoxProjectStore.autoName('x' * 60).length, lessThan(35));
+    });
+
+    test('the caliper title is plain ASCII, 16 characters', () {
+      expect(caliperTitle('Boîtier réseau éàç'), 'Boitier reseau e');
+      expect(caliperTitle('é'), 'e');
+      expect(caliperTitle('日本'), 'Boite');
+    });
+  });
+
+  test('projects are saved, replaced, listed newest first and deleted', () async {
+    await BoxProjectStore.save(BoxProject(
+        id: 'a', name: 'Premier', updatedAt: DateTime(2026, 1, 1)));
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await BoxProjectStore.save(BoxProject(
+        id: 'b', name: 'Second', updatedAt: DateTime(2026, 1, 1)));
+    await BoxProjectStore.save(BoxProject(
+        id: 'a',
+        name: 'Premier renomme',
+        updatedAt: DateTime(2026, 1, 1),
+        history: [
+          {'role': 'user', 'content': 'salut'}
+        ],
+        spec: {'width': 60}));
+    final l = await BoxProjectStore.load();
+    expect(l.map((e) => e.name), ['Premier renomme', 'Second']);
+    expect(l.first.history.single['content'], 'salut');
+    expect(l.first.spec!['width'], 60);
+    await BoxProjectStore.delete('a');
+    expect((await BoxProjectStore.load()).map((e) => e.id), ['b']);
+  });
+
+  test('the flat view and the arrows are read from the reply', () {
+    final r = BoxChat.parse(AiReply(jsonEncode(_reply(photo: true)), 1, 1));
+    expect(r.layout!.aspect, 1.4);
+    expect(r.layout!.parts.length, 6);
+    expect(r.layout!.parts.first.kind, 'connector');
+    expect(r.layout!.parts.last.round, isTrue);
+    final m = r.questions.where((q) => q.isMeasure).toList();
+    expect(m.length, 3);
+    expect(m[0].arrow!.b.dx, 1.0);
+    expect(m[2].arrow, isNull);
+    expect(r.questions.first.isPhoto, isTrue);
+  });
+
+  testWidgets('the project is saved from the first message, with its name',
+      (tester) async {
+    final client = CaliperClient();
+    addTearDown(client.dispose);
+    await _open(tester,
+        BoxPage(client: client, network: _fake(() => _reply(measures: false))));
+
+    await tester.enterText(find.widgetWithText(TextField, 'Nom du projet'), 'Switch RJ45');
+    await tester.pump();
+    await tester.tap(find.text('Une boite pour une carte avec 5 prises RJ45'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Envoyer'));
+    await tester.pumpAndSettle();
+
+    final saved = await BoxProjectStore.load();
+    expect(saved.length, 1);
+    expect(saved.single.name, 'Switch RJ45');
+    expect(saved.single.history.length, 2);
+    expect(saved.single.lastReply, isNotNull);
+    expect(find.text('Switch RJ45'), findsOneWidget); // the title of the screen
+
+    // coming back to the list: the project is there, and opens with its conversation
+    await _open(tester, BoxPage(client: client, network: _fake(() => _reply())));
+    expect(find.text('Mes projets'), findsOneWidget);
+    await tester.tap(find.text('Switch RJ45'));
+    await tester.pumpAndSettle();
+    expect(find.text('Je vois 5 prises RJ45 sur le bord gauche.'), findsOneWidget);
+  });
+
+  testWidgets('without a name the first message gives one', (tester) async {
+    final client = CaliperClient();
+    addTearDown(client.dispose);
+    await _open(tester,
+        BoxPage(client: client, network: _fake(() => _reply(measures: false))));
+    await tester.tap(find.text('Une boite pour un ESP32 DevKit'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Envoyer'));
+    await tester.pumpAndSettle();
+    expect((await BoxProjectStore.load()).single.name, 'ESP32 DevKit');
+  });
+
+  testWidgets('the name can be saved before any message', (tester) async {
+    final client = CaliperClient();
+    addTearDown(client.dispose);
+    await _open(tester, BoxPage(client: client));
+    await tester.enterText(find.widgetWithText(TextField, 'Nom du projet'), 'Mon projet');
+    await tester.tap(find.byTooltip('Enregistrer le projet'));
+    await tester.pumpAndSettle();
+    expect((await BoxProjectStore.load()).single.name, 'Mon projet');
+  });
+
+  testWidgets('the flat view shows every dimension as a lettered cote, and photos can be asked for',
+      (tester) async {
+    final client = CaliperClient();
+    addTearDown(client.dispose);
+    await _open(tester,
+        BoxPage(client: client, network: _fake(() => _reply(photo: true))));
+    await tester.tap(find.text('Une boite pour un ESP32 DevKit'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Envoyer'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('3 cotes a mesurer'), findsOneWidget);
+    expect(find.byType(BoardSchematic), findsOneWidget);
+    for (final l in ['A', 'B', 'C']) {
+      expect(find.text(l), findsOneWidget);
+    }
+    expect(find.text('Mesurer les 3 cotes avec le Caliper'), findsOneWidget);
+    expect(find.text('Photo du dessous de la carte, a plat.'), findsOneWidget);
+    expect(find.text('Ajouter la photo'), findsOneWidget);
+    // the live bar of the caliper: not connected, with the way to connect it
+    expect(find.text('Caliper non connecte'), findsOneWidget);
+  });
+
+  testWidgets('the measures open the guided flow with the flat view and the project name',
+      (tester) async {
+    final client = CaliperClient();
+    addTearDown(client.dispose);
+    await _open(tester,
+        BoxPage(client: client, network: _fake(() => _reply())));
+    await tester.tap(find.text('Une boite pour une carte avec 5 prises RJ45'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Envoyer'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Mesurer les 3 cotes avec le Caliper'));
+    await tester.tap(find.text('Mesurer les 3 cotes avec le Caliper'));
+    await tester.pumpAndSettle();
+    // not connected: the flow goes straight to the first cote, on the board drawing
+    expect(find.textContaining('Largeur de la carte (bord a bord)'), findsWidgets);
+    expect(find.byType(BoardSchematic), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '55.6');
+    await tester.tap(find.text('Suivant'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Profondeur de la carte'), findsWidgets);
+  });
+}
