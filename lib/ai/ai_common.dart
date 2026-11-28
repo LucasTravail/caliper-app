@@ -85,6 +85,7 @@ class AiReply {
 /// Plain HTTPS call to the Messages API (there is no official Dart SDK) asking for an answer that follows [schema].
 ///
 /// * [images] are JPEG photos, sent in order, each preceded by its caption (e.g. "Photo 1 sur 3 : de face").
+/// * [history] holds the earlier turns of a conversation ({role, content} maps, text only) that come before [instruction].
 /// * Thinking is left to the model (it cannot be turned off on these models); the depth is set with `effort`: high.
 /// * Server-side fallbacks let the API retry on another model if a safety classifier declines the request.
 Future<AiReply> callClaude({
@@ -96,6 +97,7 @@ Future<AiReply> callClaude({
   required List<String> captions,
   required String instruction,
   http.Client? client,
+  List<Map<String, dynamic>> history = const [],
 }) async {
   final c = client ?? http.Client();
   try {
@@ -133,6 +135,7 @@ Future<AiReply> callClaude({
             },
             'fallbacks': 'default',
             'messages': [
+              ...history,
               {'role': 'user', 'content': content},
             ],
           }),

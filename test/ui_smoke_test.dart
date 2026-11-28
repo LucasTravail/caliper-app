@@ -125,6 +125,9 @@ void main() {
     for (final t in ['Ressorts', 'Joints', 'Courroies']) {
       expect(find.text(t), findsOneWidget);
     }
+    await tester.scrollUntilVisible(find.text('Faire une boite'), 200,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.text('Faire une boite'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Ma bibliotheque'), 200,
         scrollable: find.byType(Scrollable).first);
     expect(find.text('Ma bibliotheque'), findsOneWidget);

@@ -70,6 +70,10 @@
 	<string>L'application se connecte a votre Caliper par Bluetooth pour afficher et envoyer des mesures.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>La camera sert a photographier une plaque pour en faire un plan DXF.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Le micro sert a dicter votre demande.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>La reconnaissance vocale sert a dicter votre demande.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choisir la photo d'une plaque pour en faire un plan DXF.</string>
 </dict>

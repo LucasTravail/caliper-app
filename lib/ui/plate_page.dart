@@ -291,7 +291,7 @@ class _PlatePageState extends State<PlatePage> {
   }
 
   Future<void> _askKey() =>
-      showDialog<void>(context: context, builder: (_) => const _KeyDialog());
+      showDialog<void>(context: context, builder: (_) => const KeyDialog());
 
   void _onMeasured(List<double?> values) {
     final plan = _plan!;
@@ -745,14 +745,14 @@ class _PlatePageState extends State<PlatePage> {
 
 /// Dialog to enter / replace / delete the API key. It owns its text controller (disposing it from outside, while the
 /// dialog is still closing, crashes Flutter).
-class _KeyDialog extends StatefulWidget {
-  const _KeyDialog();
+class KeyDialog extends StatefulWidget {
+  const KeyDialog();
 
   @override
-  State<_KeyDialog> createState() => _KeyDialogState();
+  State<KeyDialog> createState() => KeyDialogState();
 }
 
-class _KeyDialogState extends State<_KeyDialog> {
+class KeyDialogState extends State<KeyDialog> {
   final TextEditingController _controller = TextEditingController();
   bool _has = false;
 

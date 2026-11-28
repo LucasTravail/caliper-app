@@ -34,7 +34,7 @@ Demandeur : app
 Besoin : afficher dans l'application quel pied a coulisse est connecte (plusieurs modeles possibles, par exemple « Linea Mesure 150 ») et sa version.
 Proposition : nom Bluetooth configurable ; service standard Device Information `0x180A` avec `0x2A29` (fabricant), `0x2A24` (modele),
 `0x2A26` (version du firmware), `0x2A27` (revision materielle, facultatif). Details : `docs/MESSAGE_POUR_FIRMWARE.md`, section 5.
-Statut : demande (l'app affiche « non communique » tant que ce n'est pas fait)
+Statut : fait (nom `Linea mesure 150` et service Device Information `0x180A`, protocole v3)
 
 ## 2026-11-29 - Mise a jour du firmware par Bluetooth (OTA)
 Demandeur : app
@@ -43,4 +43,4 @@ Proposition (protocole v3) : caracteristiques `7f3b0005-...` (OTA Control, write
 commandes BEGIN `0x20 <taille u32><crc32 u32><chunk u16>`, END `0x21`, ABORT `0x22` ; notifications `0x90` pret, `0x91` erreur, `0x92` termine,
 `0x93` abandon, `0x94` accuse, `0x95` reprise ; donnees `<seq u16><octets>`. Demande aussi des partitions OTA (aujourd'hui seulement `factory`) et le
 retour arriere automatique. Texte complet a donner au firmware : `docs/MESSAGE_POUR_FIRMWARE_OTA.md`.
-Statut : demande (l'app est prete et testee avec un faux Caliper ; tant que le firmware ne l'a pas, le bouton explique qu'il faut un flash USB)
+Statut : fait (protocole v3, firmware 1.1.1). Voir `docs/BLE_PROTOCOL.md`, section « Firmware update over Bluetooth ». Teste de bout en bout depuis un PC.

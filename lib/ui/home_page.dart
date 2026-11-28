@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 
 import '../ble/caliper_client.dart';
 import 'bearing_finder_page.dart';
+import 'box_page.dart';
 import 'catalog_page.dart';
+import 'tool_icons.dart';
 import 'connection_chip.dart';
 import 'library_page.dart';
 import 'linea_brand.dart';
@@ -119,21 +121,21 @@ class HomePage extends StatelessWidget {
                 Text('Outils', style: text.titleMedium),
                 const SizedBox(height: 4),
                 _Tool(
-                  icon: Icons.search,
+                  tool: ToolKind.bearing,
                   title: 'Roulements',
                   subtitle: 'Mesurez, trouvez la reference normalisee.',
                   onTap: () =>
                       _open(context, BearingFinderPage(client: client)),
                 ),
                 _Tool(
-                  icon: Icons.settings,
+                  tool: ToolKind.gear,
                   title: 'Pignons',
                   subtitle: 'Droit ou helicoidal : module, vue 3D, export.',
                   premium: 'IA',
                   onTap: () => _open(context, GearPage(client: client)),
                 ),
                 _Tool(
-                  icon: Icons.photo_camera,
+                  tool: ToolKind.plate,
                   title: 'Plaques',
                   subtitle:
                       'Photo, plan DXF, piece 3D : une plaque devient un plan.',
@@ -141,25 +143,32 @@ class HomePage extends StatelessWidget {
                   onTap: () => _open(context, PlatePage(client: client)),
                 ),
                 _Tool(
-                  icon: Icons.all_inclusive,
+                  tool: ToolKind.spring,
                   title: 'Ressorts',
                   subtitle: 'Raideur, course, fil.',
                   onTap: () => _open(context,
                       CatalogPage(client: client, kind: CatKind.springs)),
                 ),
                 _Tool(
-                  icon: Icons.trip_origin,
+                  tool: ToolKind.seal,
                   title: 'Joints',
                   subtitle: 'Toriques et joints a levre.',
                   onTap: () => _open(context,
                       CatalogPage(client: client, kind: CatKind.seals)),
                 ),
                 _Tool(
-                  icon: Icons.linear_scale,
+                  tool: ToolKind.belt,
                   title: 'Courroies',
                   subtitle: 'Crantees, trapezoidales, Poly-V.',
                   onTap: () => _open(context,
                       CatalogPage(client: client, kind: CatKind.belts)),
+                ),
+                _Tool(
+                  tool: ToolKind.box,
+                  title: 'Faire une boite',
+                  subtitle: 'Decrivez-la, l\'IA vous guide.',
+                  premium: 'IA',
+                  onTap: () => _open(context, BoxPage(client: client)),
                 ),
                 _Tool(
                   icon: Icons.bookmarks,
@@ -179,13 +188,15 @@ class HomePage extends StatelessWidget {
 /// A tool of the home screen: a wide card with its icon, a title, a line of help and, for the premium ones, the gold badge.
 class _Tool extends StatelessWidget {
   const _Tool(
-      {required this.icon,
+      {this.icon,
+      this.tool,
       required this.title,
       required this.subtitle,
       required this.onTap,
       this.premium});
 
-  final IconData icon;
+  final IconData? icon;
+  final ToolKind? tool;
   final String title, subtitle;
   final VoidCallback onTap;
   final String? premium;
@@ -225,9 +236,18 @@ class _Tool extends StatelessWidget {
                             scheme.primary.withValues(alpha: 0.55)
                           ]),
                   ),
-                  child: Icon(icon,
-                      size: 28,
-                      color: gold ? const Color(0xFF3B2A00) : scheme.onPrimary),
+                  child: tool != null
+                      ? Center(
+                          child: ToolIcon(tool!,
+                              size: 32,
+                              color: gold
+                                  ? const Color(0xFF3B2A00)
+                                  : scheme.onPrimary))
+                      : Icon(icon,
+                          size: 28,
+                          color: gold
+                              ? const Color(0xFF3B2A00)
+                              : scheme.onPrimary),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
