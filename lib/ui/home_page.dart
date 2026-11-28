@@ -174,7 +174,7 @@ class HomePage extends StatelessWidget {
                   icon: Icons.bookmarks,
                   title: 'Ma bibliotheque',
                   subtitle: 'Vos pignons et vos plaques enregistres.',
-                  onTap: () => _open(context, const LibraryPage()),
+                  onTap: () => _open(context, LibraryPage(client: client)),
                 ),
               ],
             ),

@@ -286,7 +286,8 @@ class _GearPageState extends State<GearPage> {
       action: SnackBarAction(
         label: 'Voir',
         onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-            builder: (_) => const LibraryPage(filter: LibraryFilter.gears))),
+            builder: (_) => LibraryPage(
+                client: widget.client, filter: LibraryFilter.gears))),
       ),
     ));
   }
@@ -473,7 +474,9 @@ class _GearPageState extends State<GearPage> {
               onTap: () async {
                 await Navigator.of(context).push(MaterialPageRoute<void>(
                     builder: (_) =>
-                        const LibraryPage(filter: LibraryFilter.gears)));
+                        LibraryPage(
+                            client: widget.client,
+                            filter: LibraryFilter.gears)));
                 if (mounted) setState(() {});
               },
             ),

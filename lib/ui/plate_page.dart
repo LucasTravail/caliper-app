@@ -122,7 +122,8 @@ class _PlatePageState extends State<PlatePage> {
       action: SnackBarAction(
         label: 'Voir',
         onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-            builder: (_) => const LibraryPage(filter: LibraryFilter.plates))),
+            builder: (_) => LibraryPage(
+                client: widget.client, filter: LibraryFilter.plates))),
       ),
     ));
   }

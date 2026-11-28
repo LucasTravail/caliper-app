@@ -18,6 +18,7 @@ import 'connection_chip.dart';
 import 'gear_details.dart' show shareBytes;
 import 'gear_widgets.dart' show GearViewer;
 import 'guided_measure.dart';
+import 'library_page.dart';
 import 'plate_page.dart' show KeyDialog;
 import 'premium.dart';
 import 'tool_icons.dart';
@@ -58,7 +59,6 @@ class _BoxPageState extends State<BoxPage> {
   final Map<String, String> _picked = {};
 
   String _projectId = DateTime.now().microsecondsSinceEpoch.toString();
-  List<BoxProject> _projects = const [];
   AiModel _model = AiModel.standard;
   BoxReply? _reply;
   BoxSpec? _spec;
@@ -86,10 +86,6 @@ class _BoxPageState extends State<BoxPage> {
     final p = widget.project;
     if (p != null) {
       _restore(p);
-    } else {
-      BoxProjectStore.load().then((l) {
-        if (mounted) setState(() => _projects = l);
-      });
     }
   }
 
@@ -133,8 +129,15 @@ class _BoxPageState extends State<BoxPage> {
     if (!mounted) return;
     setState(() {});
     if (say) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Projet « ${_name.text.trim()} » enregistre.')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('« ${_name.text.trim()} » enregistre dans Ma bibliotheque.'),
+        action: SnackBarAction(
+          label: 'Voir',
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => LibraryPage(
+                  client: widget.client, filter: LibraryFilter.boxes))),
+        ),
+      ));
     }
   }
 
@@ -462,7 +465,7 @@ class _BoxPageState extends State<BoxPage> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Enregistrer le projet',
+            tooltip: 'Enregistrer dans Ma bibliotheque',
             onPressed: () => _save(say: true),
             icon: const Icon(Icons.bookmark_add_outlined),
           ),
@@ -562,33 +565,6 @@ class _BoxPageState extends State<BoxPage> {
             onChanged: (m) => setState(() => _model = m),
             estimate: 'environ ${usd(_model.cost(4000, 3000))} par message',
           ),
-          if (_projects.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            Text('Mes projets', style: text.titleMedium),
-            for (final p in _projects)
-              Card(
-                child: ListTile(
-                  leading: ToolIcon(ToolKind.box, size: 26, color: scheme.primary),
-                  title: Text(p.name),
-                  subtitle: Text(_projectLine(p)),
-                  trailing: IconButton(
-                    tooltip: 'Supprimer',
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () async {
-                      await BoxProjectStore.delete(p.id);
-                      final l = await BoxProjectStore.load();
-                      if (mounted) setState(() => _projects = l);
-                    },
-                  ),
-                  onTap: () => Navigator.of(context).pushReplacement(
-                      MaterialPageRoute<void>(
-                          builder: (_) => BoxPage(
-                              client: widget.client,
-                              network: widget.network,
-                              project: p))),
-                ),
-              ),
-          ],
         ],
       );
     }
@@ -618,17 +594,6 @@ class _BoxPageState extends State<BoxPage> {
           ),
       ],
     );
-  }
-
-  String _projectLine(BoxProject p) {
-    final d = p.updatedAt;
-    final date =
-        '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
-    final s = p.spec;
-    final size = s == null
-        ? 'en cours'
-        : '${((s['width'] as num?) ?? 0).round()} x ${((s['depth'] as num?) ?? 0).round()} x ${((s['height'] as num?) ?? 0).round()} mm';
-    return '$date   -   $size';
   }
 
   Widget _bubble(BuildContext context, _Bubble b) {

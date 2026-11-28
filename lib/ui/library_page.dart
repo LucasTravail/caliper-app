@@ -1,19 +1,26 @@
 import 'package:flutter/material.dart';
 
+import '../ble/caliper_client.dart';
+import '../models/box_project.dart';
 import '../models/gear_library.dart';
 import '../models/plate_library.dart';
+import 'box_page.dart';
 import 'gear_details.dart';
 import 'gear_widgets.dart';
 import 'plate_details.dart';
 import 'plate_painter.dart' show DxfPreview;
+import 'tool_icons.dart';
 
-enum LibraryFilter { all, gears, plates }
+enum LibraryFilter { all, gears, plates, boxes }
 
-/// The library: every gear and plate the user kept, newest first, with a filter. A tap opens the sheet of the item.
+/// The library: every gear, plate and box project the user kept, newest first, with a filter. A tap opens the sheet of the item.
 class LibraryPage extends StatefulWidget {
-  const LibraryPage({super.key, this.filter = LibraryFilter.all});
+  const LibraryPage({super.key, this.filter = LibraryFilter.all, this.client});
 
   final LibraryFilter filter;
+
+  /// The caliper, handed on when a box project is opened to carry on measuring.
+  final CaliperClient? client;
 
   @override
   State<LibraryPage> createState() => _LibraryPageState();
@@ -24,16 +31,25 @@ class _Entry {
   _Entry.gear(SavedGear g)
       : at = g.savedAt,
         gear = g,
-        plate = null;
+        plate = null,
+        box = null;
 
   _Entry.plate(SavedPlate p)
       : at = p.savedAt,
         gear = null,
-        plate = p;
+        plate = p,
+        box = null;
+
+  _Entry.box(BoxProject b)
+      : at = b.updatedAt,
+        gear = null,
+        plate = null,
+        box = b;
 
   final DateTime at;
   final SavedGear? gear;
   final SavedPlate? plate;
+  final BoxProject? box;
 }
 
 class _LibraryPageState extends State<LibraryPage> {
@@ -43,18 +59,44 @@ class _LibraryPageState extends State<LibraryPage> {
   Future<List<_Entry>> _load() async {
     final g = await GearStore.load();
     final p = await PlateStore.load();
+    final b = await BoxProjectStore.load();
     return [
       for (final x in g) _Entry.gear(x),
-      for (final x in p) _Entry.plate(x)
+      for (final x in p) _Entry.plate(x),
+      for (final x in b) _Entry.box(x)
     ]..sort((a, b) => b.at.compareTo(a.at));
   }
 
-  void _reload() => setState(() => _all = _load());
+  void _reload() => setState(() {
+        _all = _load();
+      });
+
+  Future<void> _deleteBox(BoxProject b) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Supprimer « ${b.name} » ?'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Annuler')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Supprimer')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await BoxProjectStore.delete(b.id);
+    if (mounted) _reload();
+  }
 
   Future<void> _open(_Entry e) async {
-    final page = e.gear != null
+    final Widget page = e.gear != null
         ? GearDetailPage(gear: e.gear!)
-        : PlateDetailPage(plate: e.plate!);
+        : e.plate != null
+            ? PlateDetailPage(plate: e.plate!)
+            : BoxPage(client: widget.client ?? CaliperClient(), project: e.box);
     await Navigator.of(context)
         .push(MaterialPageRoute<bool>(builder: (_) => page));
     if (mounted) _reload();
@@ -79,11 +121,13 @@ class _LibraryPageState extends State<LibraryPage> {
               for (final e in all)
                 if (_filter == LibraryFilter.all ||
                     (_filter == LibraryFilter.gears && e.gear != null) ||
-                    (_filter == LibraryFilter.plates && e.plate != null))
+                    (_filter == LibraryFilter.plates && e.plate != null) ||
+                    (_filter == LibraryFilter.boxes && e.box != null))
                   e,
             ];
             final nGears = all.where((e) => e.gear != null).length,
-                nPlates = all.length - nGears;
+                nPlates = all.where((e) => e.plate != null).length,
+                nBoxes = all.where((e) => e.box != null).length;
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -105,6 +149,11 @@ class _LibraryPageState extends State<LibraryPage> {
                         selected: _filter == LibraryFilter.plates,
                         onSelected: (_) =>
                             setState(() => _filter = LibraryFilter.plates)),
+                    ChoiceChip(
+                        label: Text('Boites ($nBoxes)'),
+                        selected: _filter == LibraryFilter.boxes,
+                        onSelected: (_) =>
+                            setState(() => _filter = LibraryFilter.boxes)),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -120,7 +169,7 @@ class _LibraryPageState extends State<LibraryPage> {
                         Text('Rien d\'enregistre ici', style: text.titleMedium),
                         const SizedBox(height: 8),
                         const Text(
-                          'Apres avoir mesure un pignon ou une plaque, touchez « Enregistrer » : vous le retrouverez ici, avec ses fichiers.',
+                          'Tout ce que vous enregistrez (pignons, plaques, boites) est ici, avec ses fichiers.',
                           textAlign: TextAlign.center,
                         ),
                       ],
@@ -131,22 +180,35 @@ class _LibraryPageState extends State<LibraryPage> {
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
                       onTap: () => _open(e),
+                      onLongPress: e.box == null ? null : () => _deleteBox(e.box!),
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Row(
                           children: [
                             if (e.gear != null)
                               GearThumb(spec: e.gear!.spec, size: 72)
-                            else
+                            else if (e.plate != null)
                               SizedBox(
                                   width: 72,
                                   child: DxfPreview(
-                                      entities: e.plate!.entities, height: 72)),
+                                      entities: e.plate!.entities, height: 72))
+                            else
+                              SizedBox(
+                                  width: 72,
+                                  height: 72,
+                                  child: Center(
+                                      child: ToolIcon(ToolKind.box,
+                                          size: 44,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primary))),
                             const SizedBox(width: 14),
                             Expanded(
                                 child: e.gear != null
                                     ? _gearText(e.gear!, text)
-                                    : _plateText(e.plate!, text)),
+                                    : e.plate != null
+                                        ? _plateText(e.plate!, text)
+                                        : _boxText(e.box!, text)),
                             const Icon(Icons.chevron_right),
                           ],
                         ),
@@ -202,6 +264,26 @@ class _LibraryPageState extends State<LibraryPage> {
             '$holes trou${holes > 1 ? 's' : ''}${p.thickness != null ? '  -  epaisseur ${c(p.thickness!)} mm (3D)' : ''}${p.photoName != null ? '  -  photo' : ''}',
             style: text.bodySmall),
         Text(_date(p.savedAt), style: text.bodySmall),
+      ],
+    );
+  }
+
+  Widget _boxText(BoxProject b, TextTheme text) {
+    final s = b.spec;
+    String n(String k) => (((s?[k]) as num?) ?? 0).round().toString();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(b.name,
+            style: text.titleMedium,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis),
+        const SizedBox(height: 2),
+        Text(s == null
+            ? 'Boite  -  en cours'
+            : 'Boite  -  interieur ${n('width')} x ${n('depth')} x ${n('height')} mm'),
+        Text('${_date(b.updatedAt)}  -  appui long pour supprimer',
+            style: text.bodySmall),
       ],
     );
   }

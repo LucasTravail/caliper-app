@@ -6,6 +6,7 @@ import 'package:caliper_app/ble/caliper_client.dart';
 import 'package:caliper_app/models/box_project.dart';
 import 'package:caliper_app/ui/board_schematic.dart';
 import 'package:caliper_app/ui/box_page.dart';
+import 'package:caliper_app/ui/library_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -195,13 +196,15 @@ void main() {
     expect(saved.single.lastReply, isNotNull);
     expect(find.text('Switch RJ45'), findsOneWidget); // the title of the screen
 
-    // coming back to the list: the project is there, and opens with its conversation
+    // the project is in the library (not on the box screen), and opens there with its conversation
     await _open(tester, BoxPage(client: client, network: _fake(() => _reply())));
-    expect(find.text('Mes projets'), findsOneWidget);
+    expect(find.text('Mes projets'), findsNothing);
+    await _open(tester, LibraryPage(client: client));
+    expect(find.text('Boites (1)'), findsOneWidget);
+    expect(find.text('Switch RJ45'), findsOneWidget);
     await tester.tap(find.text('Switch RJ45'));
     await tester.pumpAndSettle();
-    expect(find.text('Je vois 5 prises RJ45 sur le bord gauche.'), findsOneWidget);
-  });
+    expect(find.text('Je vois 5 prises RJ45 sur le bord gauche.'), findsOneWidget);  });
 
   testWidgets('without a name the first message gives one', (tester) async {
     final client = CaliperClient();
@@ -220,7 +223,7 @@ void main() {
     addTearDown(client.dispose);
     await _open(tester, BoxPage(client: client));
     await tester.enterText(find.widgetWithText(TextField, 'Nom du projet'), 'Mon projet');
-    await tester.tap(find.byTooltip('Enregistrer le projet'));
+    await tester.tap(find.byTooltip('Enregistrer dans Ma bibliotheque'));
     await tester.pumpAndSettle();
     expect((await BoxProjectStore.load()).single.name, 'Mon projet');
   });
@@ -268,5 +271,21 @@ void main() {
     await tester.tap(find.text('Suivant'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Profondeur de la carte'), findsWidgets);
+  });
+
+  testWidgets('a box project can be deleted from the library with a long press',
+      (tester) async {
+    await BoxProjectStore.save(BoxProject(
+        id: 'z', name: 'A jeter', updatedAt: DateTime.now(), spec: {'width': 60}));
+    final client = CaliperClient();
+    addTearDown(client.dispose);
+    await _open(tester, LibraryPage(client: client));
+    expect(find.text('A jeter'), findsOneWidget);
+    await tester.longPress(find.text('A jeter'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Supprimer'));
+    await tester.pumpAndSettle();
+    expect(find.text('A jeter'), findsNothing);
+    expect(await BoxProjectStore.load(), isEmpty);
   });
 }
