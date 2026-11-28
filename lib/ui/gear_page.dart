@@ -111,6 +111,7 @@ class _GearPageState extends State<GearPage> {
     'M8': 6.8,
   };
   double? _betaKnown;
+  bool _measureAngle = false; // helix angle measured from the imprint of the teeth
   bool _leftHand = false; // hand of the helix
 
   /// The teeth the AI pointed at on one photo (positions as fractions of the picture), to be checked by the user.
@@ -259,6 +260,7 @@ class _GearPageState extends State<GearPage> {
         _hub = i.hasHub;
         _keyway = i.hasKeyway;
         _betaKnown = null;
+        _measureAngle = false;
         _countedPhoto = i.countedPhoto;
         _points = [
           for (final p in i.points)
@@ -318,6 +320,7 @@ class _GearPageState extends State<GearPage> {
       _hub = false;
       _keyway = false;
       _betaKnown = null;
+      _measureAngle = false;
       _stage = _Stage.setup;
     });
   }
@@ -326,7 +329,11 @@ class _GearPageState extends State<GearPage> {
 
   void _startMeasures() {
     setState(() {
-      _measures = gearMeasures(z: _z, hub: _hub, key: _keyway);
+      _measures = gearMeasures(
+          z: _z,
+          hub: _hub,
+          key: _keyway,
+          shift: _helical && _measureAngle);
       _stage = _Stage.measure;
     });
   }
@@ -960,7 +967,7 @@ class _GearPageState extends State<GearPage> {
           onChanged: (v) => setState(() => _keyway = v),
         ),
         if (_helical) ...[
-          Text('Angle d\'helice (si vous le connaissez)',
+          Text('Angle d\'helice',
               style: text.titleSmall),
           const SizedBox(height: 4),
           Wrap(
@@ -968,8 +975,18 @@ class _GearPageState extends State<GearPage> {
             children: [
               ChoiceChip(
                   label: const Text('Inconnu'),
-                  selected: _betaKnown == null,
-                  onSelected: (_) => setState(() => _betaKnown = null)),
+                  selected: _betaKnown == null && !_measureAngle,
+                  onSelected: (_) => setState(() {
+                        _betaKnown = null;
+                        _measureAngle = false;
+                      })),
+              ChoiceChip(
+                  label: const Text('Mesurer'),
+                  selected: _measureAngle,
+                  onSelected: (_) => setState(() {
+                        _betaKnown = null;
+                        _measureAngle = true;
+                      })),
               for (final b in const [
                 8.0,
                 10.0,
@@ -983,13 +1000,16 @@ class _GearPageState extends State<GearPage> {
                 ChoiceChip(
                     label: Text('${b.round()}°'),
                     selected: _betaKnown == b,
-                    onSelected: (_) => setState(() => _betaKnown = b)),
+                    onSelected: (_) => setState(() {
+                          _betaKnown = b;
+                          _measureAngle = false;
+                        })),
             ],
           ),
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              'Inconnu : l\'application le calcule a partir du diametre de tete et de pied (pair), ou propose les angles possibles.',
+              'Mesurer : une mesure en plus (empreinte des dents sur papier). Inconnu : calcule avec le diametre de pied si le nombre de dents est pair.',
               style: text.bodySmall,
             ),
           ),
@@ -1000,7 +1020,7 @@ class _GearPageState extends State<GearPage> {
             child: const Text('Commencer les mesures')),
         const SizedBox(height: 4),
         Text(
-          'A mesurer : ${gearMeasures(z: _z, hub: _hub, key: _keyway).map((m) => m.letter).join(', ')}. La remise a zero se fait toujours en premier.',
+          'A mesurer : ${gearMeasures(z: _z, hub: _hub, key: _keyway, shift: _helical && _measureAngle).map((m) => m.letter).join(', ')}. La remise a zero se fait toujours en premier.',
           style: text.bodySmall,
         ),
       ],
@@ -1124,6 +1144,14 @@ class _GearPageState extends State<GearPage> {
       );
     }
     final tipRaw = _val(GearDim.tip)!;
+    // helix angle: chosen in the set-up, or measured from the imprint of the teeth (snapped to a standard angle when close)
+    double? betaKnown = _betaKnown;
+    final shift = _val(GearDim.shift), faceMm = _val(GearDim.face);
+    double? betaMeasured;
+    if (_helical && shift != null && faceMm != null && faceMm > 0) {
+      betaMeasured = helixAngleFromShift(shift: shift, faceWidth: faceMm, z: _z);
+      betaKnown = snapHelixAngle(betaMeasured);
+    }
     final tip = tipRaw * oddToothCorrection(_z);
     final root = _val(GearDim.root);
     final cands = gearCandidates(
@@ -1131,7 +1159,7 @@ class _GearPageState extends State<GearPage> {
         tipDia: tip,
         rootDia: root,
         helical: _helical,
-        betaKnown: _betaKnown);
+        betaKnown: betaKnown);
     final pick = _pick.clamp(0, cands.isEmpty ? 0 : cands.length - 1);
 
     // module / helix angle: the picked candidate, unless typed by hand
@@ -1141,7 +1169,7 @@ class _GearPageState extends State<GearPage> {
     double beta = !_helical
         ? 0
         : (manualBeta ??
-            (_betaKnown ?? (cands.isEmpty ? 0 : cands[pick].betaUsed)));
+            (betaKnown ?? (cands.isEmpty ? 0 : cands[pick].betaUsed)));
     GearSpec? spec;
     if (mn != null) {
       final hubDia = _val(GearDim.hubDia), hubLen = _val(GearDim.hubLen);
@@ -1199,6 +1227,13 @@ class _GearPageState extends State<GearPage> {
           ),
           const SizedBox(height: 12),
         ],
+        if (betaMeasured != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+                'Angle mesure : ${n(betaMeasured, 1)}°${betaKnown != null && (betaKnown - betaMeasured).abs() > 0.05 ? ' (standard le plus proche : ${n(betaKnown, 0)}°)' : ''}',
+                style: text.bodyMedium),
+          ),
         Text('Module trouve', style: text.titleSmall),
         if (cands.isEmpty)
           Card(

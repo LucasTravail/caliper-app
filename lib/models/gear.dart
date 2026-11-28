@@ -670,10 +670,46 @@ List<GearCandidate> gearCandidates({
   return out.take(6).toList();
 }
 
+/// Helix angle (degrees) from the imprint of the teeth: [shift] is how far the trace of a tooth tip slides along the paper
+/// between the two faces of the gear, [faceWidth] the width of the toothed part, [z] the number of teeth. The trace follows the
+/// tip cylinder, so the shift is face x tan(beta) x tip radius / pitch radius.
+double helixAngleFromShift(
+    {required double shift, required double faceWidth, required int z}) {
+  var beta = math.atan(shift.abs() / faceWidth);
+  for (var i = 0; i < 4; i++) {
+    // tip radius / pitch radius = (z / cos(beta) + 2) / (z / cos(beta)) with the module cancelled
+    final k = (z / math.cos(beta)) / (z / math.cos(beta) + 2);
+    beta = math.atan(shift.abs() / faceWidth * k);
+  }
+  return _deg(beta);
+}
+
+/// The standard helix angle this measured one is close to (within 2 degrees), else the measured angle itself.
+double snapHelixAngle(double beta) {
+  double best = beta, d = 2.0;
+  for (final t in typicalHelixAngles) {
+    if ((t - beta).abs() < d) {
+      d = (t - beta).abs();
+      best = t;
+    }
+  }
+  return best;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // What to measure
 
-enum GearDim { tip, root, bore, face, hubDia, hubLen, keyWidth, keyTotal }
+enum GearDim {
+  tip,
+  root,
+  bore,
+  face,
+  shift,
+  hubDia,
+  hubLen,
+  keyWidth,
+  keyTotal
+}
 
 class GearMeasure {
   const GearMeasure(this.letter, this.dim, this.title, this.how);
@@ -687,7 +723,10 @@ class GearMeasure {
 /// The dimensions to measure with the Caliper, named A, B, C... The root diameter needs an even number of teeth (two gaps
 /// face to face); the hub only if the gear has one.
 List<GearMeasure> gearMeasures(
-    {required int z, required bool hub, bool key = false}) {
+    {required int z,
+    required bool hub,
+    bool key = false,
+    bool shift = false}) {
   final out = <GearMeasure>[];
   void add(GearDim d, String title, String how) =>
       out.add(GearMeasure(String.fromCharCode(65 + out.length), d, title, how));
@@ -711,6 +750,13 @@ List<GearMeasure> gearMeasures(
       'Petits becs du haut dans le trou, ecartez-les jusqu\'a toucher les parois, sans forcer.');
   add(GearDim.face, 'Largeur de denture',
       'Grands becs sur les deux faces de la partie dentee (sans le moyeu).');
+  if (shift) {
+    add(
+        GearDim.shift,
+        'Decalage de la trace d\'une dent',
+        'Roulez la denture sur une feuille (dents encrees) ou frottez-la au crayon : chaque dent laisse une trace oblique. '
+            'Mesurez, le long de la feuille, le decalage entre le haut et le bas d\'une trace (parallelement au bord de la feuille).');
+  }
   if (hub) {
     add(GearDim.hubDia, 'Diametre du moyeu',
         'Grands becs autour du moyeu (la partie ronde sans dents).');

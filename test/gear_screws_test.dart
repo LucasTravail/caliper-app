@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:caliper_app/models/gear.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -121,5 +123,35 @@ void main() {
     expect(_closed(buildGearMesh(left, steps: 4)), isTrue);
     expect(GearSpec.fromJson(left.toJson()).leftHand, isTrue);
     expect(GearSpec.fromJson(right.toJson()).leftHand, isFalse);
+  });
+
+  group('helix angle from the imprint of the teeth', () {
+    // the shift a gear leaves on paper: face x tan(beta) x tip radius / pitch radius
+    double shiftOf(GearSpec g) =>
+        g.faceWidth * math.tan(g.beta * math.pi / 180) * g.tipDia / g.pitchDia;
+
+    test('recovers the angle from the shift, within a quarter degree', () {
+      for (final beta in [10.0, 15.0, 20.0, 30.0, 45.0]) {
+        final g = GearSpec(z: 25, mn: 2, beta: beta, faceWidth: 20, bore: 10);
+        final back = helixAngleFromShift(
+            shift: shiftOf(g), faceWidth: g.faceWidth, z: g.z);
+        expect(back, closeTo(beta, 0.25), reason: '$beta');
+      }
+    });
+
+    test('a reading a bit off snaps to the standard angle, a far one does not',
+        () {
+      expect(snapHelixAngle(14.6), 15);
+      expect(snapHelixAngle(19.4), 20);
+      expect(snapHelixAngle(22.5), 22.5);
+    });
+
+    test('the shift is one more measure, only when asked', () {
+      final plain = gearMeasures(z: 25, hub: false);
+      final withShift = gearMeasures(z: 25, hub: false, shift: true);
+      expect(withShift.length, plain.length + 1);
+      expect(withShift.any((m) => m.dim == GearDim.shift), isTrue);
+      expect(plain.any((m) => m.dim == GearDim.shift), isFalse);
+    });
   });
 }
