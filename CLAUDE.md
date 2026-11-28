@@ -44,6 +44,15 @@ Deja ecrit : `lib/ble/caliper_client.dart` (scan, connexion, notifications, comm
    Points d'attention : la photo n'a pas d'echelle (utiliser au moins une cote mesuree pour mettre a l'echelle), perspective, la cle d'API ne doit
    **jamais** etre dans le code ni dans git (saisie dans les reglages, stockage securise).
 
+## Plateformes : Android d'abord, iPhone ensuite (mais garde-le possible)
+Lucas developpe et teste sur **Android** pour l'instant, mais l'application doit rester **compatible iPhone** : il fera l'iOS plus tard (sur un Mac).
+Pour ne pas se fermer la porte :
+* du Dart pur et des packages qui supportent **Android et iOS** (verifie la page du package avant d'ajouter une dependance) ; pas de code Android-only sans garde `Platform.isAndroid`.
+* Bluetooth : sur iOS on n'a **pas d'adresse MAC** (utilise `device.remoteId`, un UUID propre au telephone), la permission est `NSBluetoothAlwaysUsageDescription`
+  (deja ajoutee par `tool/setup`), et le scan filtre sur l'UUID du service (c'est deja le cas).
+* ne mets pas de logique metier dans les fichiers de plateforme (`android/`, `ios/`) : tout dans `lib/`.
+* quand tu ajoutes une fonction qui depend du systeme (camera, fichiers, partage, stockage securise), choisis un plugin qui existe pour les deux plateformes et note-le.
+
 ## Regles de travail
 * Flutter / Dart, le plus simple possible : `ChangeNotifier` + `ListenableBuilder` pour l'etat, peu de dependances (justifie chaque ajout).
   `flutter_blue_plus` est epingle en 1.x (la 2.x a change `connect()`).

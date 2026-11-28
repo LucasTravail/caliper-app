@@ -7,6 +7,10 @@ Flutter : un seul code pour Android et iOS. Etat : **squelette 0.1**, mesure en 
 Un seul code Dart pour Android et iPhone, un plugin Bluetooth LE mature (`flutter_blue_plus`), et un bon outillage dans VS Code
 (extensions Flutter et Dart). Attention : **iOS ne se compile que sur un Mac avec Xcode** (ou un CI macOS) ; sous Windows on construit et on teste sur Android.
 
+## Plateformes
+Android d'abord (developpement et tests), **iPhone ensuite** : le code est ecrit pour rester compatible (Dart pur, packages Android + iOS, rien de metier dans `android/` ni `ios/`).
+Le build iOS demande un Mac avec Xcode, ce sera pour plus tard.
+
 ## Demarrage
 1. Installer Flutter : https://docs.flutter.dev/get-started/install (et activer le debogage USB sur le telephone Android).
 2. Generer les dossiers de plateforme et ajouter les permissions Bluetooth :
