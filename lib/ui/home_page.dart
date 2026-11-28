@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../ble/caliper_client.dart';
 import 'bearing_finder_page.dart';
+import 'catalog_page.dart';
 import 'connection_chip.dart';
 import 'library_page.dart';
 import 'linea_brand.dart';
@@ -138,6 +139,27 @@ class HomePage extends StatelessWidget {
                       'Photo, plan DXF, piece 3D : une plaque devient un plan.',
                   premium: 'PREMIUM',
                   onTap: () => _open(context, PlatePage(client: client)),
+                ),
+                _Tool(
+                  icon: Icons.all_inclusive,
+                  title: 'Ressorts',
+                  subtitle: 'Raideur, course, fil.',
+                  onTap: () => _open(context,
+                      CatalogPage(client: client, kind: CatKind.springs)),
+                ),
+                _Tool(
+                  icon: Icons.trip_origin,
+                  title: 'Joints',
+                  subtitle: 'Toriques et joints a levre.',
+                  onTap: () => _open(context,
+                      CatalogPage(client: client, kind: CatKind.seals)),
+                ),
+                _Tool(
+                  icon: Icons.linear_scale,
+                  title: 'Courroies',
+                  subtitle: 'Crantees, trapezoidales, Poly-V.',
+                  onTap: () => _open(context,
+                      CatalogPage(client: client, kind: CatKind.belts)),
                 ),
                 _Tool(
                   icon: Icons.bookmarks,

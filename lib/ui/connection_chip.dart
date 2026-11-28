@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../ble/caliper_client.dart';
+import 'firmware_page.dart';
 
 Color _stateColor(LinkState s) {
   switch (s) {
@@ -229,13 +230,17 @@ class _CaliperSheet extends StatelessWidget {
                   ),
                 ],
                 const SizedBox(height: 4),
-                const Tooltip(
-                  message: 'Bientot',
-                  child: OutlinedButton(
-                      onPressed: null,
-                      child: Text('Mettre a jour le firmware (bientot)')),
-                ),
-              ],
+                OutlinedButton.icon(
+                  onPressed: client.state == LinkState.connected
+                      ? () {
+                          Navigator.pop(context);
+                          Navigator.of(context).push(MaterialPageRoute<void>(
+                              builder: (_) => FirmwarePage(client: client)));
+                        }
+                      : null,
+                  icon: const Icon(Icons.system_update),
+                  label: const Text('Mettre a jour le firmware'),
+                ),              ],
             ),
           ),
         );

@@ -1,16 +1,12 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ai/gear_vision.dart';
 import '../ai/plate_vision.dart';
 import '../ble/caliper_client.dart';
-import '../dxf/dxf.dart';
 import '../models/gear.dart';
 import '../models/gear_library.dart';
 import '../models/plate.dart' show roundTo;

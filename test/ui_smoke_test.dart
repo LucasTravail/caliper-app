@@ -122,6 +122,11 @@ void main() {
     expect(find.text('Roulements'), findsOneWidget);
     expect(find.text('Pignons'), findsOneWidget);
     expect(find.text('Plaques'), findsOneWidget);
+    for (final t in ['Ressorts', 'Joints', 'Courroies']) {
+      expect(find.text(t), findsOneWidget);
+    }
+    await tester.scrollUntilVisible(find.text('Ma bibliotheque'), 200,
+        scrollable: find.byType(Scrollable).first);
     expect(find.text('Ma bibliotheque'), findsOneWidget);
     expect(find.text('Non connecte'),
         findsWidgets); // the chip and the status line

@@ -18,6 +18,10 @@ class CaliperProtocol {
   static final Guid hardwareRevision = Guid('2A27');
   static final Guid firmwareRevision = Guid('2A26');
 
+  /// Firmware update (proposal v3): control (write + notify) and data (write without response). See lib/ble/ota.dart.
+  static final Guid otaControl = Guid('7f3b0005-9c2e-4a52-8f1e-5b1c0a7d11e0');
+  static final Guid otaData = Guid('7f3b0006-9c2e-4a52-8f1e-5b1c0a7d11e0');
+
   /// Guided-measurement events (proposal v2, see docs/PROTOCOL_CHANGES.md: absent on older firmware).
   static final Guid capture = Guid('7f3b0004-9c2e-4a52-8f1e-5b1c0a7d11e0');
 

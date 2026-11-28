@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '../dxf/dxf.dart';
 import '../models/gear.dart' show GearMesh, writeBinaryStl;
-import '../models/plate.dart';
 import '../models/plate_library.dart';
 import '../models/plate_mesh.dart';
 import 'gear_details.dart' show safeFileName, shareBytes;

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import '../models/measurement.dart';
+import 'ota.dart';
 import 'caliper_protocol.dart';
 
 enum LinkState { idle, scanning, choosing, connecting, connected, demo }
@@ -49,6 +50,7 @@ class CaliperClient extends ChangeNotifier {
   BluetoothDevice? _device;
   BluetoothCharacteristic? _cmd;
   BluetoothCharacteristic? _capture;
+  BluetoothCharacteristic? _otaControl, _otaData;
   StreamSubscription<List<int>>? _captureSub;
   final StreamController<CaptureEvent> _events =
       StreamController<CaptureEvent>.broadcast();
@@ -75,6 +77,26 @@ class CaliperClient extends ChangeNotifier {
   bool get guided =>
       state == LinkState.demo ||
       (state == LinkState.connected && _capture != null);
+
+  /// True when the caliper's firmware can receive a new firmware over Bluetooth (the two update characteristics exist).
+  bool get canUpdateFirmware =>
+      state == LinkState.connected && _otaControl != null && _otaData != null;
+
+  /// The firmware-update channel (asks for a large Bluetooth packet size first). Null if the firmware has none.
+  Future<OtaLink?> openUpdateLink() async {
+    final ctl = _otaControl, data = _otaData, dev = _device;
+    if (!canUpdateFirmware || ctl == null || data == null || dev == null) {
+      return null;
+    }
+    var mtu = 23;
+    try {
+      mtu = await dev.requestMtu(247);
+    } catch (_) {
+      mtu = dev.mtuNow;
+    }
+    await ctl.setNotifyValue(true);
+    return _BleOtaLink(ctl, data, (mtu - 3 - 2).clamp(18, 240));
+  }
 
   void _set(LinkState s, {String? err}) {
     state = s;
@@ -181,6 +203,8 @@ class CaliperClient extends ChangeNotifier {
         if (c.uuid == CaliperProtocol.measure) meas = c;
         if (c.uuid == CaliperProtocol.command) _cmd = c;
         if (c.uuid == CaliperProtocol.capture) _capture = c;
+        if (c.uuid == CaliperProtocol.otaControl) _otaControl = c;
+        if (c.uuid == CaliperProtocol.otaData) _otaData = c;
       }
     }
     if (meas == null || _cmd == null) {
@@ -240,6 +264,7 @@ class CaliperClient extends ChangeNotifier {
     _scanSub = null;
     _cmd = null;
     _capture = null;
+    _otaControl = _otaData = null;
     info = null;
     candidates = const [];
     final dev = _device;
@@ -376,4 +401,24 @@ class CaliperClient extends ChangeNotifier {
     _events.close();
     super.dispose();
   }
+}
+
+/// The update characteristics on the real Bluetooth link.
+class _BleOtaLink implements OtaLink {
+  _BleOtaLink(this._ctl, this._data, this.chunkPayload);
+
+  final BluetoothCharacteristic _ctl, _data;
+
+  @override
+  final int chunkPayload;
+
+  @override
+  Stream<List<int>> get notifications => _ctl.onValueReceived;
+
+  @override
+  Future<void> writeControl(List<int> bytes) => _ctl.write(bytes);
+
+  @override
+  Future<void> writeData(List<int> bytes) =>
+      _data.write(bytes, withoutResponse: true);
 }
