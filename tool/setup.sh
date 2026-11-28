@@ -27,6 +27,11 @@ if ! grep -q NSBluetoothAlwaysUsageDescription "$plist"; then
   perl -0pi -e "s|(</dict>\\s*</plist>)|\\t<key>NSBluetoothAlwaysUsageDescription</key>\\n\\t<string>L'application se connecte a votre Caliper par Bluetooth pour afficher et envoyer des mesures.</string>\\n\$1|" "$plist"
   echo "iOS Info.plist: Bluetooth usage description added"
 fi
+# camera + photo library (photo -> DXF feature, image_picker)
+if ! grep -q NSCameraUsageDescription "$plist"; then
+  perl -0pi -e "s|(</dict>\\s*</plist>)|\\t<key>NSCameraUsageDescription</key>\\n\\t<string>La camera sert a photographier une plaque pour en faire un plan DXF.</string>\\n\\t<key>NSPhotoLibraryUsageDescription</key>\\n\\t<string>Choisir la photo d'une plaque pour en faire un plan DXF.</string>\\n\$1|" "$plist"
+  echo "iOS Info.plist: camera / photo library usage descriptions added"
+fi
 
 flutter pub get
 echo "Done. Check with: flutter analyze && flutter test"

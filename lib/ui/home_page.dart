@@ -3,8 +3,15 @@ import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 
 import '../ble/caliper_client.dart';
+import 'bearing_finder_page.dart';
+import 'connection_chip.dart';
+import 'library_page.dart';
+import 'linea_brand.dart';
+import 'gear_page.dart';
+import 'plate_page.dart';
+import 'premium.dart';
 
-/// First screen: connect to the Caliper, show the live measurement, zero / unit / beep.
+/// First screen: the live measurement with zero / unit / beep, and the tools of the app.
 class HomePage extends StatelessWidget {
   const HomePage({super.key, required this.client});
 
@@ -18,6 +25,8 @@ class HomePage extends StatelessWidget {
         return 'Recherche du Caliper...';
       case LinkState.connecting:
         return 'Connexion...';
+      case LinkState.choosing:
+        return 'Plusieurs Caliper trouves : touchez le bouton en haut a droite';
       case LinkState.connected:
         return 'Connecte';
       case LinkState.demo:
@@ -25,65 +34,209 @@ class HomePage extends StatelessWidget {
     }
   }
 
+  void _open(BuildContext context, Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: client,
       builder: (context, _) {
+        final scheme = Theme.of(context).colorScheme;
+        final text = Theme.of(context).textTheme;
         final m = client.last;
-        final busy = client.state == LinkState.scanning || client.state == LinkState.connecting;
+        final busy = client.state == LinkState.scanning ||
+            client.state == LinkState.connecting;
         return Scaffold(
-          appBar: AppBar(title: const Text('Caliper')),
+          appBar: AppBar(
+            // the Linea logo: the bars and the name (the model line is left out here: the room is for the buttons)
+            title: const FittedBox(
+              // shrinks by itself when the buttons on the right need the room
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: LineaLogo(height: 28, model: null),
+            ),
+            actions: [const PremiumButton(), ConnectionChip(client: client)],
+          ),
           body: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(_status(client), textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
-                  const Spacer(),
-                  Text(
-                    m == null ? '--.--' : m.text,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 88, fontFeatures: [FontFeature.tabularFigures()]),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              children: [
+                // ---- the live measurement ----
+                Container(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(24),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        scheme.primary.withValues(alpha: 0.22),
+                        const Color(0xFF12171A)
+                      ],
+                    ),
+                    border: Border.all(
+                        color: scheme.primary.withValues(alpha: 0.35)),
                   ),
-                  Text(
-                    m == null ? '' : m.unit,
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    m == null ? '' : 'Batterie ${m.battery} %${m.charging ? '  (en charge)' : ''}',
-                    textAlign: TextAlign.center,
-                  ),
-                  const Spacer(),
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: 12,
-                    runSpacing: 12,
+                  child: Column(
                     children: [
-                      FilledButton.tonal(onPressed: client.isLive ? client.zero : null, child: const Text('Zero')),
-                      FilledButton.tonal(onPressed: client.isLive ? client.toggleUnit : null, child: const Text('mm / pouces')),
-                      FilledButton.tonal(onPressed: client.state == LinkState.connected ? client.beep : null, child: const Text('Bip')),
+                      Text(_status(client),
+                          textAlign: TextAlign.center,
+                          style: text.bodyMedium
+                              ?.copyWith(color: scheme.onSurfaceVariant)),
+                      const SizedBox(height: 4),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          // not connected: 0.00, in the same font, dimmed (a caliper has to be connected to measure)
+                          m == null || !client.isLive ? '0.00' : m.text,
+                          // Orbitron SemiBold: the font of the caliper's own display
+                          style: TextStyle(
+                              fontFamily: 'Orbitron',
+                              fontSize: 68,
+                              fontWeight: FontWeight.w600,
+                              color: client.isLive
+                                  ? kLineaWhite
+                                  : kLineaWhite.withValues(alpha: 0.35),
+                              fontFeatures: [FontFeature.tabularFigures()]),
+                        ),
+                      ),
+                      Text(m == null || !client.isLive ? 'mm' : m.unit,
+                          style: text.titleLarge),
                     ],
                   ),
-                  const SizedBox(height: 24),
-                  if (client.isLive)
-                    OutlinedButton(onPressed: client.disconnect, child: const Text('Deconnecter'))
-                  else ...[
-                    FilledButton(
-                      onPressed: busy ? null : client.connect,
-                      child: Text(busy ? 'Patientez...' : 'Connecter le Caliper'),
-                    ),
-                    TextButton(onPressed: busy ? null : client.startDemo, child: const Text('Essayer sans Caliper (demo)')),
-                  ],
+                ),
+                if (!client.isLive) ...[
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: busy ? null : client.connect,
+                    icon: const Icon(Icons.bluetooth_searching),
+                    label: Text(busy ? 'Patientez...' : 'Connecter le Caliper'),
+                  ),
                 ],
-              ),
+                const SizedBox(height: 20),
+                Text('Outils', style: text.titleMedium),
+                const SizedBox(height: 4),
+                _Tool(
+                  icon: Icons.search,
+                  title: 'Roulements',
+                  subtitle: 'Mesurez, trouvez la reference normalisee.',
+                  onTap: () =>
+                      _open(context, BearingFinderPage(client: client)),
+                ),
+                _Tool(
+                  icon: Icons.settings,
+                  title: 'Pignons',
+                  subtitle: 'Droit ou helicoidal : module, vue 3D, export.',
+                  premium: 'IA',
+                  onTap: () => _open(context, GearPage(client: client)),
+                ),
+                _Tool(
+                  icon: Icons.photo_camera,
+                  title: 'Plaques',
+                  subtitle:
+                      'Photo, plan DXF, piece 3D : une plaque devient un plan.',
+                  premium: 'PREMIUM',
+                  onTap: () => _open(context, PlatePage(client: client)),
+                ),
+                _Tool(
+                  icon: Icons.bookmarks,
+                  title: 'Ma bibliotheque',
+                  subtitle: 'Vos pignons et vos plaques enregistres.',
+                  onTap: () => _open(context, const LibraryPage()),
+                ),
+              ],
             ),
           ),
         );
       },
+    );
+  }
+}
+
+/// A tool of the home screen: a wide card with its icon, a title, a line of help and, for the premium ones, the gold badge.
+class _Tool extends StatelessWidget {
+  const _Tool(
+      {required this.icon,
+      required this.title,
+      required this.subtitle,
+      required this.onTap,
+      this.premium});
+
+  final IconData icon;
+  final String title, subtitle;
+  final VoidCallback onTap;
+  final String? premium;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final gold = premium != null;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        color: scheme.surfaceContainerHigh,
+        border: Border.all(
+            color: gold
+                ? kGold.withValues(alpha: 0.45)
+                : scheme.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    gradient: gold
+                        ? kGoldGradient
+                        : LinearGradient(colors: [
+                            scheme.primary.withValues(alpha: 0.9),
+                            scheme.primary.withValues(alpha: 0.55)
+                          ]),
+                  ),
+                  child: Icon(icon,
+                      size: 28,
+                      color: gold ? const Color(0xFF3B2A00) : scheme.onPrimary),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                              child: Text(title,
+                                  style:
+                                      Theme.of(context).textTheme.titleMedium,
+                                  overflow: TextOverflow.ellipsis)),
+                          if (gold) ...[
+                            const SizedBox(width: 8),
+                            PremiumBadge(label: premium!, compact: true)
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(subtitle,
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

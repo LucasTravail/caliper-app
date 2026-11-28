@@ -2,9 +2,61 @@ import 'package:flutter/material.dart';
 
 import 'ble/caliper_client.dart';
 import 'ui/home_page.dart';
+import 'ui/linea_brand.dart';
 
 void main() {
   runApp(const CaliperApp());
+}
+
+/// The Linea look: black and blue like the label of the caliper, gold for the premium parts; round cards, no heavy shadows.
+ThemeData _theme() {
+  final scheme =
+      ColorScheme.fromSeed(seedColor: kLineaBlue, brightness: Brightness.dark)
+          .copyWith(
+    primary: kLineaBlue,
+    onPrimary: Colors.white,
+    primaryContainer: const Color(0xFF0E3566),
+    onPrimaryContainer: const Color(0xFFD7E8FF),
+    secondary: kLineaLightBlue,
+    surface: kLineaBlack,
+    surfaceContainerLow: const Color(0xFF14161A),
+    surfaceContainer: const Color(0xFF181A1F),
+    surfaceContainerHigh: const Color(0xFF1C1F25),
+    surfaceContainerHighest: const Color(0xFF262A32),
+  );
+  return ThemeData(
+    colorScheme: scheme,
+    useMaterial3: true,
+    scaffoldBackgroundColor: const Color(0xFF0B0C0F),
+    appBarTheme: const AppBarTheme(
+      backgroundColor: Color(0xFF0B0C0F),
+      surfaceTintColor: Colors.transparent,
+      scrolledUnderElevation: 0,
+    ),
+    cardTheme: CardThemeData(
+      elevation: 0,
+      color: scheme.surfaceContainerHigh,
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side:
+              BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.4))),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+          minimumSize: const Size(0, 46),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 46),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+  );
 }
 
 class CaliperApp extends StatefulWidget {
@@ -28,10 +80,7 @@ class _CaliperAppState extends State<CaliperApp> {
     return MaterialApp(
       title: 'Caliper',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF00C7BE), brightness: Brightness.dark),
-        useMaterial3: true,
-      ),
+      theme: _theme(),
       home: HomePage(client: _client),
     );
   }

@@ -58,6 +58,14 @@ if ($ptext -notmatch "NSBluetoothAlwaysUsageDescription") {
     Set-Content $plist $ptext -NoNewline
     Write-Host "iOS Info.plist: Bluetooth usage description added"
 }
+# camera + photo library (photo -> DXF feature, image_picker)
+$ptext = Get-Content $plist -Raw
+if ($ptext -notmatch "NSCameraUsageDescription") {
+    $entry = "`t<key>NSCameraUsageDescription</key>`r`n`t<string>La camera sert a photographier une plaque pour en faire un plan DXF.</string>`r`n`t<key>NSPhotoLibraryUsageDescription</key>`r`n`t<string>Choisir la photo d'une plaque pour en faire un plan DXF.</string>`r`n"
+    $ptext = $ptext -replace "(</dict>\s*</plist>)", ($entry + '$1')
+    Set-Content $plist $ptext -NoNewline
+    Write-Host "iOS Info.plist: camera / photo library usage descriptions added"
+}
 
 flutter pub get
 Write-Host ""

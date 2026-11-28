@@ -1,0 +1,520 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+
+import '../models/gear.dart';
+
+/// A sample gear used for the drawings (schematics and icons): 18 teeth, to look like a gear whatever the real one is.
+const GearSpec _sample = GearSpec(z: 18, mn: 1, faceWidth: 6, bore: 7);
+
+/// The same with a keyway, for the drawings of the keyway measures.
+const GearSpec _sampleKey =
+    GearSpec(z: 18, mn: 1, faceWidth: 6, bore: 7, keyWidth: 2, keyTotal: 8.2);
+
+Path _outlinePath(GearSpec g, double scale, Offset c, {double rot = 0}) {
+  final pts = gearOutline(g, steps: 6);
+  final path = Path();
+  final cr = math.cos(rot), sr = math.sin(rot);
+  for (var i = 0; i < pts.length; i++) {
+    final p = pts[i];
+    final x = (p.dx * cr - p.dy * sr) * scale + c.dx,
+        y = -(p.dx * sr + p.dy * cr) * scale + c.dy;
+    i == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
+  }
+  return path..close();
+}
+
+void _arrow(Canvas canvas, Offset a, Offset b, String label, Color color,
+    {Offset labelShift = const Offset(0, -26)}) {
+  final p = Paint()
+    ..color = color
+    ..strokeWidth = 3.5
+    ..strokeCap = StrokeCap.round;
+  canvas.drawLine(a, b, p);
+  final d = b - a;
+  if (d.distance < 1) return;
+  final dir = d / d.distance, n = Offset(-dir.dy, dir.dx);
+  for (final e in [(a, dir), (b, -dir)]) {
+    canvas.drawLine(e.$1, e.$1 + e.$2 * 11 + n * 7, p);
+    canvas.drawLine(e.$1, e.$1 + e.$2 * 11 - n * 7, p);
+  }
+  final tp = TextPainter(
+    text: TextSpan(
+        text: label,
+        style:
+            TextStyle(color: color, fontSize: 22, fontWeight: FontWeight.bold)),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  tp.paint(canvas, (a + b) / 2 + labelShift - Offset(tp.width / 2, 0));
+}
+
+/// Schematic of a gear with the dimension to measure pointed out: front view (tip, root, bore, hub diameter) or side view
+/// (face width, hub length).
+class GearDiagram extends StatelessWidget {
+  const GearDiagram(
+      {super.key, required this.dim, required this.letter, this.height = 230});
+
+  final GearDim dim;
+  final String letter;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return Container(
+      height: height,
+      width: double.infinity,
+      decoration: BoxDecoration(
+          color: Colors.black, borderRadius: BorderRadius.circular(12)),
+      child: CustomPaint(
+          painter: _DiagramPainter(dim, letter, s.primary, s.onSurfaceVariant)),
+    );
+  }
+}
+
+class _DiagramPainter extends CustomPainter {
+  _DiagramPainter(this.dim, this.letter, this.accent, this.line);
+
+  final GearDim dim;
+  final String letter;
+  final Color accent, line;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final stroke = Paint()
+      ..color = line
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    final fill = Paint()..color = line.withValues(alpha: 0.18);
+    final sideView = dim == GearDim.face || dim == GearDim.hubLen;
+    final ra = _sample.tipDia / 2;
+    final scale = (math.min(size.width, size.height) * 0.36) / ra;
+    if (!sideView) {
+      final path = _outlinePath(_sample, scale, c);
+      canvas.drawPath(path, fill);
+      canvas.drawPath(path, stroke);
+      final rBore = _sample.bore / 2 * scale;
+      final keyed = dim == GearDim.keyWidth || dim == GearDim.keyTotal;
+      if (keyed) {
+        // the bore with its keyway notch (on the right)
+        final ring = gearBoreRing(_sampleKey);
+        final kp = Path();
+        for (var i = 0; i < ring.length; i++) {
+          final p =
+              Offset(c.dx + ring[i].dx * scale, c.dy - ring[i].dy * scale);
+          i == 0 ? kp.moveTo(p.dx, p.dy) : kp.lineTo(p.dx, p.dy);
+        }
+        kp.close();
+        canvas.drawPath(kp, Paint()..color = Colors.black);
+        canvas.drawPath(kp, stroke);
+      } else {
+        canvas.drawCircle(c, rBore, Paint()..color = Colors.black);
+        canvas.drawCircle(c, rBore, stroke);
+      }
+      final xk = (_sampleKey.keyTotal! - _sampleKey.bore / 2) *
+          scale; // bottom of the keyway
+      final kw = _sampleKey.keyWidth! / 2 * scale;
+      final rHub = rBore * 1.9;
+      if (dim == GearDim.hubDia) canvas.drawCircle(c, rHub, stroke);
+      switch (dim) {
+        case GearDim.tip:
+          _arrow(canvas, c + Offset(-ra * scale, 0), c + Offset(ra * scale, 0),
+              letter, accent,
+              labelShift: const Offset(0, -34));
+        case GearDim.root:
+          // across two gaps face to face (a gap sits half a tooth pitch from a tooth)
+          final a = math.pi / _sample.z, rf = _sample.rootDia / 2 * scale;
+          final u = Offset(math.cos(a), -math.sin(a));
+          _arrow(canvas, c - u * rf, c + u * rf, letter, accent,
+              labelShift: const Offset(0, -32));
+        case GearDim.bore:
+          _arrow(canvas, c + Offset(-rBore, 0), c + Offset(rBore, 0), letter,
+              accent,
+              labelShift: const Offset(0, -30));
+        case GearDim.hubDia:
+          _arrow(
+              canvas, c + Offset(-rHub, 0), c + Offset(rHub, 0), letter, accent,
+              labelShift: const Offset(0, 8));
+        case GearDim.keyWidth:
+          // across the notch, a little inside its bottom
+          final x = c.dx + xk - 8;
+          _arrow(canvas, Offset(x, c.dy - kw), Offset(x, c.dy + kw), letter,
+              accent,
+              labelShift: const Offset(26, -12));
+        case GearDim.keyTotal:
+          // from the bore wall opposite the keyway to the bottom of the keyway
+          _arrow(
+              canvas, c + Offset(-rBore, 0), c + Offset(xk, 0), letter, accent,
+              labelShift: const Offset(0, -30));
+        default:
+          break;
+      }
+    } else {
+      // side view: the toothed disc, a hub on its right
+      final h = _sample.tipDia * scale,
+          bodyW = size.width * 0.22,
+          hubW = size.width * 0.2,
+          hubH = h * 0.5;
+      final body = Rect.fromCenter(
+          center: c + Offset(-hubW / 2, -8), width: bodyW, height: h);
+      final hub = Rect.fromLTWH(body.right, c.dy - 8 - hubH / 2, hubW, hubH);
+      for (final r in [body, hub]) {
+        canvas.drawRect(r, fill);
+        canvas.drawRect(r, stroke);
+      }
+      for (var i = 1; i < 6; i++) {
+        final y = body.top + body.height * i / 6;
+        canvas.drawLine(Offset(body.left, y), Offset(body.right, y),
+            Paint()..color = line.withValues(alpha: 0.25));
+      }
+      final y = body.bottom + 24;
+      if (dim == GearDim.face) {
+        _arrow(
+            canvas, Offset(body.left, y), Offset(body.right, y), letter, accent,
+            labelShift: const Offset(0, 6));
+      } else {
+        _arrow(
+            canvas, Offset(hub.left, y), Offset(hub.right, y), letter, accent,
+            labelShift: const Offset(0, 6));
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DiagramPainter old) =>
+      old.dim != dim || old.letter != letter;
+}
+
+/// Small front view of a given gear (its real tooth profile), for lists.
+class GearThumb extends StatelessWidget {
+  const GearThumb({super.key, required this.spec, this.size = 72});
+
+  final GearSpec spec;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return CustomPaint(
+        size: Size.square(size),
+        painter: _ThumbPainter(spec, s.primary, s.onSurfaceVariant));
+  }
+}
+
+class _ThumbPainter extends CustomPainter {
+  _ThumbPainter(this.spec, this.accent, this.line);
+
+  final GearSpec spec;
+  final Color accent, line;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final scale = size.width * 0.47 / (spec.tipDia / 2);
+    final path = _outlinePath(spec, scale, c);
+    canvas.drawPath(path, Paint()..color = accent.withValues(alpha: 0.22));
+    canvas.drawPath(
+        path,
+        Paint()
+          ..color = accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6);
+    final rb = spec.bore / 2 * scale;
+    canvas.drawCircle(c, rb, Paint()..color = Colors.black);
+    canvas.drawCircle(
+        c,
+        rb,
+        Paint()
+          ..color = line
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2);
+  }
+
+  @override
+  bool shouldRepaint(_ThumbPainter old) => old.spec != spec;
+}
+
+/// Drawn icon of a gear type, for the catalogue.
+enum GearIconKind { spur, helical, bevel, worm, rack, internal }
+
+class GearIcon extends StatelessWidget {
+  const GearIcon({super.key, required this.kind, this.size = 96});
+
+  final GearIconKind kind;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return CustomPaint(
+        size: Size.square(size),
+        painter: _IconPainter(kind, s.primary, s.onSurfaceVariant));
+  }
+}
+
+class _IconPainter extends CustomPainter {
+  _IconPainter(this.kind, this.accent, this.line);
+
+  final GearIconKind kind;
+  final Color accent, line;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final stroke = Paint()
+      ..color = line
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    final fill = Paint()..color = line.withValues(alpha: 0.2);
+    final s = size.width;
+    switch (kind) {
+      case GearIconKind.spur:
+        final p = _outlinePath(_sample, s * 0.44 / (_sample.tipDia / 2), c);
+        canvas.drawPath(p, fill);
+        canvas.drawPath(p, stroke);
+        canvas.drawCircle(c, s * 0.1, Paint()..color = Colors.black);
+        canvas.drawCircle(c, s * 0.1, stroke);
+      case GearIconKind.internal:
+        canvas.drawCircle(c, s * 0.46, fill);
+        canvas.drawCircle(c, s * 0.46, stroke);
+        final p = _outlinePath(_sample, s * 0.34 / (_sample.tipDia / 2), c);
+        canvas.drawPath(p, Paint()..color = Colors.black);
+        canvas.drawPath(p, stroke);
+      case GearIconKind.helical:
+        // side view: a body with slanted teeth
+        final r = Rect.fromCenter(center: c, width: s * 0.62, height: s * 0.8);
+        canvas.drawRect(r, fill);
+        canvas.drawRect(r, stroke);
+        for (var i = -3; i <= 3; i++) {
+          final y = c.dy + i * s * 0.1;
+          canvas.drawLine(Offset(r.left, y + s * 0.12),
+              Offset(r.right, y - s * 0.12), stroke);
+        }
+      case GearIconKind.bevel:
+        final path = Path()
+          ..moveTo(c.dx - s * 0.4, c.dy + s * 0.32)
+          ..lineTo(c.dx + s * 0.4, c.dy + s * 0.32)
+          ..lineTo(c.dx + s * 0.16, c.dy - s * 0.3)
+          ..lineTo(c.dx - s * 0.16, c.dy - s * 0.3)
+          ..close();
+        canvas.drawPath(path, fill);
+        canvas.drawPath(path, stroke);
+        for (var i = -3; i <= 3; i++) {
+          canvas.drawLine(Offset(c.dx + i * s * 0.11, c.dy + s * 0.32),
+              Offset(c.dx + i * s * 0.04, c.dy - s * 0.3), stroke);
+        }
+      case GearIconKind.worm:
+        final r = Rect.fromCenter(center: c, width: s * 0.84, height: s * 0.3);
+        canvas.drawRRect(
+            RRect.fromRectAndRadius(r, const Radius.circular(6)), fill);
+        canvas.drawRRect(
+            RRect.fromRectAndRadius(r, const Radius.circular(6)), stroke);
+        for (var i = -4; i <= 4; i++) {
+          final x = c.dx + i * s * 0.09;
+          canvas.drawLine(Offset(x - s * 0.04, r.bottom),
+              Offset(x + s * 0.04, r.top), stroke);
+        }
+      case GearIconKind.rack:
+        final r = Rect.fromCenter(
+            center: c + Offset(0, s * 0.12), width: s * 0.86, height: s * 0.26);
+        canvas.drawRect(r, fill);
+        canvas.drawRect(r, stroke);
+        for (var i = 0; i < 7; i++) {
+          final t = Rect.fromLTWH(r.left + i * r.width / 7 + 3,
+              r.top - s * 0.13, r.width / 7 - 6, s * 0.13);
+          canvas.drawRect(t, fill);
+          canvas.drawRect(t, stroke);
+        }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_IconPainter old) => old.kind != kind;
+}
+
+/// The 3D gear, shown with flat shading: drag to turn it, pinch to zoom.
+class GearViewer extends StatefulWidget {
+  const GearViewer({
+    super.key,
+    required this.mesh,
+    this.height = 300,
+    this.yaw = 0.6,
+    this.pitch = 1.0,
+  });
+
+  final GearMesh mesh;
+  final double height;
+
+  /// First point of view: turn about the gear's axis, and tilt (0 = looking along the axis, 1.57 = from the side).
+  final double yaw, pitch;
+
+  @override
+  State<GearViewer> createState() => _GearViewerState();
+}
+
+class _GearViewerState extends State<GearViewer> {
+  late double _yaw = widget.yaw, _pitch = widget.pitch;
+  double _zoom = 1, _startZoom = 1;
+  late Float32List _normals; // per triangle
+  late Float32List _centres; // per triangle (x, y, z)
+  late double _radius; // bounding radius, for the scale
+
+  @override
+  void initState() {
+    super.initState();
+    _prepare();
+  }
+
+  @override
+  void didUpdateWidget(GearViewer old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.mesh, widget.mesh)) _prepare();
+  }
+
+  void _prepare() {
+    final v = widget.mesh.tris, n = widget.mesh.count;
+    _normals = Float32List(n * 3);
+    _centres = Float32List(n * 3);
+    var cz = 0.0, maxR = 1.0;
+    for (var i = 0; i < n; i++) {
+      cz += v[i * 9 + 2];
+    }
+    cz = n == 0 ? 0 : cz / n;
+    for (var i = 0; i < n; i++) {
+      final k = i * 9;
+      final ux = v[k + 3] - v[k],
+          uy = v[k + 4] - v[k + 1],
+          uz = v[k + 5] - v[k + 2];
+      final wx = v[k + 6] - v[k],
+          wy = v[k + 7] - v[k + 1],
+          wz = v[k + 8] - v[k + 2];
+      var nx = uy * wz - uz * wy,
+          ny = uz * wx - ux * wz,
+          nz = ux * wy - uy * wx;
+      final l = math.sqrt(nx * nx + ny * ny + nz * nz);
+      if (l > 0) {
+        nx /= l;
+        ny /= l;
+        nz /= l;
+      }
+      _normals[i * 3] = nx;
+      _normals[i * 3 + 1] = ny;
+      _normals[i * 3 + 2] = nz;
+      for (var q = 0; q < 3; q++) {
+        _centres[i * 3 + q] =
+            (v[k + q] + v[k + 3 + q] + v[k + 6 + q]) / 3 - (q == 2 ? cz : 0);
+      }
+      maxR = math.max(
+          maxR,
+          math.sqrt(
+              v[k] * v[k] + v[k + 1] * v[k + 1] + math.pow(v[k + 2] - cz, 2)));
+    }
+    _radius = maxR;
+    _cz = cz;
+  }
+
+  double _cz = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: widget.height,
+      width: double.infinity,
+      decoration: BoxDecoration(
+          color: const Color(0xFF101418),
+          borderRadius: BorderRadius.circular(12)),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: GestureDetector(
+          onScaleStart: (_) => _startZoom = _zoom,
+          onScaleUpdate: (d) => setState(() {
+            if (d.pointerCount >= 2) {
+              _zoom = (_startZoom * d.scale).clamp(0.4, 8.0);
+            } else {
+              _yaw += d.focalPointDelta.dx * 0.01;
+              _pitch = (_pitch - d.focalPointDelta.dy * 0.01).clamp(-1.5, 1.5);
+            }
+          }),
+          child: CustomPaint(
+            painter: _ViewerPainter(widget.mesh, _normals, _centres, _radius,
+                _cz, _yaw, _pitch, _zoom),
+            child: const SizedBox.expand(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ViewerPainter extends CustomPainter {
+  _ViewerPainter(this.mesh, this.normals, this.centres, this.radius, this.cz,
+      this.yaw, this.pitch, this.zoom);
+
+  final GearMesh mesh;
+  final Float32List normals, centres;
+  final double radius, cz, yaw, pitch, zoom;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final n = mesh.count;
+    if (n == 0) return;
+    // rotation: first about the gear's axis (yaw), then tilt towards the viewer (pitch)
+    final cyw = math.cos(yaw),
+        syw = math.sin(yaw),
+        cp = math.cos(pitch),
+        sp = math.sin(pitch);
+    (double, double, double) rot(double x, double y, double z) {
+      final x1 = x * cyw - y * syw, y1 = x * syw + y * cyw;
+      // screen x, screen y (up), depth (towards the viewer): seen from above and in front, the +Z side (hub) up
+      return (x1, y1 * cp + z * sp, -y1 * sp + z * cp);
+    }
+
+    final scale = math.min(size.width, size.height) * 0.46 / radius * zoom;
+    final c = size.center(Offset.zero);
+    const light = (-0.35, 0.55, 0.76);
+    final order = <int>[];
+    final depth = Float32List(n);
+    final shade = Float32List(n);
+    for (var i = 0; i < n; i++) {
+      final (nx, ny, nz) = rot(normals[i * 3].toDouble(),
+          normals[i * 3 + 1].toDouble(), normals[i * 3 + 2].toDouble());
+      if (nz <= 0) continue; // faces turned away
+      final (_, _, dz) = rot(centres[i * 3].toDouble(),
+          centres[i * 3 + 1].toDouble(), centres[i * 3 + 2].toDouble());
+      depth[i] = dz;
+      shade[i] = 0.28 +
+          0.72 * math.max(0, nx * light.$1 + ny * light.$2 + nz * light.$3);
+      order.add(i);
+    }
+    order.sort((a, b) => depth[a].compareTo(depth[b])); // far to near
+    final pos = Float32List(order.length * 6);
+    final col = Int32List(order.length * 3);
+    final v = mesh.tris;
+    for (var t = 0; t < order.length; t++) {
+      final i = order[t];
+      final s = shade[i];
+      final color = Color.fromARGB(
+              255,
+              (150 * s + 25).round().clamp(0, 255),
+              (170 * s + 28).round().clamp(0, 255),
+              (190 * s + 30).round().clamp(0, 255))
+          .toARGB32();
+      for (var q = 0; q < 3; q++) {
+        final k = i * 9 + q * 3;
+        final (x, y, _) =
+            rot(v[k].toDouble(), v[k + 1].toDouble(), v[k + 2] - cz);
+        pos[t * 6 + q * 2] = (c.dx + x * scale);
+        pos[t * 6 + q * 2 + 1] = (c.dy - y * scale);
+        col[t * 3 + q] = color;
+      }
+    }
+    final vertices = ui.Vertices.raw(ui.VertexMode.triangles, pos, colors: col);
+    canvas.drawVertices(vertices, BlendMode.srcOver, Paint());
+  }
+
+  @override
+  bool shouldRepaint(_ViewerPainter old) => true;
+}

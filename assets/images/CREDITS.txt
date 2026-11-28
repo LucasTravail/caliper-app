@@ -1,0 +1,12 @@
+﻿Credits des images
+
+assets/images/deep_groove.jpg
+  "1984 deep groove ball bearing UR 6304 made in Czechoslovakia by ZKL" par R. Henrik Nilsson,
+  licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/),
+  https://commons.wikimedia.org/wiki/File:1984_deep_groove_ball_bearing_UR_6304_made_in_Czechoslovakia_by_ZKL.jpg
+  Version reduite (960 px) ; aucune autre modification.
+
+assets/fonts/Orbitron-SemiBold.ttf
+  Police "Orbitron" (graisse SemiBold), la meme que l'afficheur du Caliper (firmware esp32p4-mipi-test, main/value_font.ttf).
+  Copyright 2018 The Orbitron Project Authors (https://github.com/theleague/orbitron), licence SIL Open Font License 1.1
+  (http://scripts.sil.org/OFL) : utilisation, copie et redistribution libres, avec cette mention.

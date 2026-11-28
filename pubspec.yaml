@@ -11,6 +11,12 @@ dependencies:
     sdk: flutter
   # BLE central. Pinned to the 1.x API (the 2.x line changed connect()).
   flutter_blue_plus: ^1.35.0
+  flutter_secure_storage: ^11.2.0
+  http: ^1.6.0
+  image_picker: ^1.2.4
+  path_provider: ^2.1.6
+  share_plus: ^13.3.1
+  shared_preferences: ^2.5.6
 
 dev_dependencies:
   flutter_test:
@@ -19,3 +25,11 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/references/
+    - assets/images/
+  fonts:
+    - family: Orbitron
+      fonts:
+        - asset: assets/fonts/Orbitron-SemiBold.ttf
+          weight: 600

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -7,7 +8,30 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import '../models/measurement.dart';
 import 'caliper_protocol.dart';
 
-enum LinkState { idle, scanning, connecting, connected, demo }
+enum LinkState { idle, scanning, choosing, connecting, connected, demo }
+
+/// Who the connected caliper says it is: its Bluetooth name, plus the standard Device Information service when the
+/// firmware has it (manufacturer, model, firmware version, hardware revision).
+class CaliperInfo {
+  const CaliperInfo(
+      {required this.name,
+      this.manufacturer,
+      this.model,
+      this.firmware,
+      this.hardware});
+
+  final String name;
+  final String? manufacturer, model, firmware, hardware;
+}
+
+/// A caliper found by the scan (several can be around: the user picks one).
+class CaliperCandidate {
+  const CaliperCandidate(this.device, this.name, this.rssi);
+
+  final BluetoothDevice device;
+  final String name;
+  final int rssi;
+}
 
 /// Connection to the Caliper over Bluetooth LE, plus a demo mode so the UI can be
 /// developed without the hardware. Listen to it (it is a [ChangeNotifier]).
@@ -16,8 +40,22 @@ class CaliperClient extends ChangeNotifier {
   Measurement? last;
   String? error;
 
+  /// Identity of the connected caliper (null when not connected).
+  CaliperInfo? info;
+
+  /// Calipers found by the last scan, when there is more than one ([LinkState.choosing]).
+  List<CaliperCandidate> candidates = const [];
+
   BluetoothDevice? _device;
   BluetoothCharacteristic? _cmd;
+  BluetoothCharacteristic? _capture;
+  StreamSubscription<List<int>>? _captureSub;
+  final StreamController<CaptureEvent> _events =
+      StreamController<CaptureEvent>.broadcast();
+
+  // demo mode: a pending guided request, answered by demoMainButton()
+  String? _demoLabel;
+  bool _demoNeedsZero = false;
   StreamSubscription<List<ScanResult>>? _scanSub;
   StreamSubscription<List<int>>? _valueSub;
   StreamSubscription<BluetoothConnectionState>? _connSub;
@@ -30,13 +68,22 @@ class CaliperClient extends ChangeNotifier {
 
   bool get isLive => state == LinkState.connected || state == LinkState.demo;
 
+  /// Zero / capture events of the guided measurement (button presses on the caliper).
+  Stream<CaptureEvent> get captures => _events.stream;
+
+  /// True when the caliper can capture with its own main button (Capture characteristic present, or demo mode).
+  bool get guided =>
+      state == LinkState.demo ||
+      (state == LinkState.connected && _capture != null);
+
   void _set(LinkState s, {String? err}) {
     state = s;
     error = err;
     notifyListeners();
   }
 
-  /// Scans for a Caliper (by its service UUID), connects and subscribes to the Measure notifications.
+  /// Scans for Calipers (by their service UUID, so the Bluetooth name can be anything). One found: connects to it.
+  /// Several found: [state] becomes [LinkState.choosing] and the user picks one ([connectTo]).
   Future<void> connect() async {
     _stopDemo();
     await _cleanup();
@@ -46,59 +93,134 @@ class CaliperClient extends ChangeNotifier {
         return;
       }
       _set(LinkState.scanning);
-      final found = Completer<BluetoothDevice?>();
+      final found = <String, CaliperCandidate>{};
+      final first = Completer<void>();
       _scanSub = FlutterBluePlus.scanResults.listen((results) {
-        if (results.isNotEmpty && !found.isCompleted) found.complete(results.first.device);
+        for (final r in results) {
+          final name = r.advertisementData.advName.isNotEmpty
+              ? r.advertisementData.advName
+              : r.device.platformName;
+          found[r.device.remoteId.str] = CaliperCandidate(
+              r.device, name.isEmpty ? 'Caliper' : name, r.rssi);
+        }
+        if (results.isNotEmpty && !first.isCompleted) first.complete();
       });
       await FlutterBluePlus.startScan(
         withServices: [CaliperProtocol.service],
         timeout: const Duration(seconds: 10),
       );
-      final dev = await found.future.timeout(const Duration(seconds: 11), onTimeout: () => null);
+      await first.future.timeout(const Duration(seconds: 11), onTimeout: () {});
+      // a short extra wait so that a second caliper has time to show up
+      if (found.isNotEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+      }
       await FlutterBluePlus.stopScan();
       await _scanSub?.cancel();
       _scanSub = null;
-      if (dev == null) {
+      if (found.isEmpty) {
         _set(LinkState.idle, err: 'Caliper introuvable (allume ? a portee ?)');
         return;
       }
-
-      _set(LinkState.connecting);
-      await dev.connect(timeout: const Duration(seconds: 15));
-      _device = dev;
-      _connSub = dev.connectionState.listen((s) {
-        if (s == BluetoothConnectionState.disconnected && state == LinkState.connected) {
-          _cmd = null;
-          _set(LinkState.idle, err: 'Connexion perdue');
-        }
-      });
-
-      final services = await dev.discoverServices();
-      BluetoothCharacteristic? meas;
-      for (final s in services) {
-        if (s.uuid != CaliperProtocol.service) continue;
-        for (final c in s.characteristics) {
-          if (c.uuid == CaliperProtocol.measure) meas = c;
-          if (c.uuid == CaliperProtocol.command) _cmd = c;
-        }
-      }
-      if (meas == null || _cmd == null) {
-        await dev.disconnect();
-        _set(LinkState.idle, err: 'Service Caliper incomplet (firmware trop ancien ?)');
+      if (found.length == 1) {
+        await _connectDevice(
+            found.values.first.device, found.values.first.name);
         return;
       }
-      _valueSub = meas.lastValueStream.listen((v) {
-        final m = Measurement.tryParse(v);
-        if (m != null) {
-          last = m;
-          notifyListeners();
-        }
-      });
-      await meas.setNotifyValue(true);
-      _set(LinkState.connected);
+      candidates = found.values.toList()
+        ..sort((a, b) => b.rssi.compareTo(a.rssi)); // the closest first
+      _set(LinkState.choosing);
     } catch (e) {
       await _cleanup();
       _set(LinkState.idle, err: 'Erreur Bluetooth : $e');
+    }
+  }
+
+  /// Connects to the caliper picked in the list of [candidates].
+  Future<void> connectTo(CaliperCandidate c) async {
+    try {
+      await _connectDevice(c.device, c.name);
+    } catch (e) {
+      await _cleanup();
+      _set(LinkState.idle, err: 'Erreur Bluetooth : $e');
+    }
+  }
+
+  Future<void> _connectDevice(BluetoothDevice dev, String name) async {
+    _set(LinkState.connecting);
+    await dev.connect(timeout: const Duration(seconds: 15));
+    _device = dev;
+    _connSub = dev.connectionState.listen((s) {
+      if (s == BluetoothConnectionState.disconnected &&
+          state == LinkState.connected) {
+        _cmd = null;
+        _set(LinkState.idle, err: 'Connexion perdue');
+      }
+    });
+
+    final services = await dev.discoverServices();
+    BluetoothCharacteristic? meas;
+    String? manufacturer, model, firmware, hardware;
+    for (final s in services) {
+      if (s.uuid == CaliperProtocol.deviceInfoService) {
+        // standard Device Information service: the firmware may or may not have it yet
+        for (final c in s.characteristics) {
+          if (c.uuid == CaliperProtocol.manufacturerName) {
+            manufacturer = await _readText(c);
+          }
+          if (c.uuid == CaliperProtocol.modelNumber) model = await _readText(c);
+          if (c.uuid == CaliperProtocol.firmwareRevision) {
+            firmware = await _readText(c);
+          }
+          if (c.uuid == CaliperProtocol.hardwareRevision) {
+            hardware = await _readText(c);
+          }
+        }
+      }
+      if (s.uuid != CaliperProtocol.service) continue;
+      for (final c in s.characteristics) {
+        if (c.uuid == CaliperProtocol.measure) meas = c;
+        if (c.uuid == CaliperProtocol.command) _cmd = c;
+        if (c.uuid == CaliperProtocol.capture) _capture = c;
+      }
+    }
+    if (meas == null || _cmd == null) {
+      await dev.disconnect();
+      _set(LinkState.idle,
+          err: 'Service Caliper incomplet (firmware trop ancien ?)');
+      return;
+    }
+    info = CaliperInfo(
+        name: name,
+        manufacturer: manufacturer,
+        model: model,
+        firmware: firmware,
+        hardware: hardware);
+    _valueSub = meas.lastValueStream.listen((v) {
+      final m = Measurement.tryParse(v);
+      if (m != null) {
+        last = m;
+        notifyListeners();
+      }
+    });
+    await meas.setNotifyValue(true);
+    final cap = _capture;
+    if (cap != null) {
+      _captureSub = cap.lastValueStream.listen((v) {
+        final e = CaptureEvent.tryParse(v);
+        if (e != null) _events.add(e);
+      });
+      await cap.setNotifyValue(true);
+    }
+    candidates = const [];
+    _set(LinkState.connected);
+  }
+
+  Future<String?> _readText(BluetoothCharacteristic c) async {
+    try {
+      final t = utf8.decode(await c.read(), allowMalformed: true).trim();
+      return t.isEmpty ? null : t;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -111,11 +233,15 @@ class CaliperClient extends ChangeNotifier {
 
   Future<void> _cleanup() async {
     await _valueSub?.cancel();
+    await _captureSub?.cancel();
     await _connSub?.cancel();
     await _scanSub?.cancel();
-    _valueSub = _connSub = null;
+    _valueSub = _connSub = _captureSub = null;
     _scanSub = null;
     _cmd = null;
+    _capture = null;
+    info = null;
+    candidates = const [];
     final dev = _device;
     _device = null;
     if (dev != null) {
@@ -157,8 +283,68 @@ class CaliperClient extends ChangeNotifier {
     await _send(CaliperCommand.beep);
   }
 
+  // ---- guided measurement (needs the Capture characteristic; see docs/PROTOCOL_CHANGES.md) ----
+
+  /// Sets the title the caliper shows on its guided screens.
+  Future<void> setContext(String title) async {
+    if (state == LinkState.demo || !guided) return;
+    await _write(CaliperProtocol.encodeContext(title));
+  }
+
+  /// Asks the user to measure dimension [label]; the caliper zeroes (if [zeroFirst]) and captures with its main button.
+  Future<void> requestMeasure(
+      {required String label,
+      required int step,
+      required int total,
+      bool zeroFirst = true}) async {
+    if (state == LinkState.demo) {
+      _demoLabel = label;
+      _demoNeedsZero = zeroFirst;
+      return;
+    }
+    if (!guided) return;
+    await _write(CaliperProtocol.encodeRequest(
+        label: label, step: step, total: total, zeroFirst: zeroFirst));
+  }
+
+  /// Ends the guided session: the caliper goes back to its normal screen.
+  Future<void> cancelRequest() async {
+    if (state == LinkState.demo) {
+      _demoLabel = null;
+      return;
+    }
+    if (!guided) return;
+    await _write([CaliperCommand.cancel]);
+  }
+
+  Future<void> _write(List<int> bytes) async {
+    final c = _cmd;
+    if (c == null) return;
+    try {
+      await c.write(bytes, withoutResponse: true);
+    } catch (e) {
+      _set(state, err: 'Commande refusee : $e');
+    }
+  }
+
+  /// Demo mode only: plays the main button of the caliper (first press zeroes if asked, then each press captures).
+  void demoMainButton() {
+    final label = _demoLabel;
+    if (state != LinkState.demo || label == null) return;
+    if (_demoNeedsZero) {
+      _demoNeedsZero = false;
+      _demoZero = _demoRaw();
+      _events.add(CaptureEvent(CaptureKind.zeroDone, 0, label));
+      return;
+    }
+    _demoLabel = null;
+    _events.add(CaptureEvent(CaptureKind.captured, last?.mm100 ?? 0, label));
+  }
+
   // ---- demo mode: a fake caliper sliding between 0 and 100 mm ----
-  int _demoRaw() => (math.sin(DateTime.now().millisecondsSinceEpoch / 2500.0) * 5000 + 5000).round();
+  int _demoRaw() =>
+      (math.sin(DateTime.now().millisecondsSinceEpoch / 2500.0) * 5000 + 5000)
+          .round();
 
   void startDemo() {
     _cleanup();
@@ -187,6 +373,7 @@ class CaliperClient extends ChangeNotifier {
   void dispose() {
     _stopDemo();
     _cleanup();
+    _events.close();
     super.dispose();
   }
 }
