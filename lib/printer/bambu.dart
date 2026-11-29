@@ -7,9 +7,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 enum BambuFamily { x1, p1, a1, h2, p2 }
 
 class BambuModel {
-  const BambuModel(this.id, this.label, this.family);
+  const BambuModel(this.id, this.label, this.family,
+      {this.bedX = 256, this.bedY = 256, this.maxZ = 256, this.maxNozzle = 300});
   final String id, label;
   final BambuFamily family;
+
+  /// Size of the build plate (mm) and the hottest nozzle temperature the printer takes.
+  final double bedX, bedY, maxZ, maxNozzle;
 
   /// P1 printers have a small screen driven with buttons, the others a touch screen.
   bool get touch => family != BambuFamily.p1;
@@ -17,16 +21,17 @@ class BambuModel {
 
 const List<BambuModel> bambuModels = [
   BambuModel('x1c', 'X1 Carbon', BambuFamily.x1),
-  BambuModel('x1e', 'X1E', BambuFamily.x1),
+  BambuModel('x1e', 'X1E', BambuFamily.x1, maxNozzle: 320),
   BambuModel('p1s', 'P1S', BambuFamily.p1),
   BambuModel('p1p', 'P1P', BambuFamily.p1),
   BambuModel('a1', 'A1', BambuFamily.a1),
-  BambuModel('a1m', 'A1 mini', BambuFamily.a1),
-  BambuModel('h2s', 'H2S', BambuFamily.h2),
-  BambuModel('h2d', 'H2D', BambuFamily.h2),
+  BambuModel('a1m', 'A1 mini', BambuFamily.a1, bedX: 180, bedY: 180, maxZ: 180),
+  BambuModel('h2s', 'H2S', BambuFamily.h2,
+      bedX: 340, bedY: 320, maxZ: 340, maxNozzle: 350),
+  BambuModel('h2d', 'H2D', BambuFamily.h2,
+      bedX: 350, bedY: 320, maxZ: 325, maxNozzle: 350),
   BambuModel('p2s', 'P2S', BambuFamily.p2),
 ];
-
 BambuModel bambuModelById(String? id) =>
     bambuModels.firstWhere((m) => m.id == id, orElse: () => bambuModels.first);
 

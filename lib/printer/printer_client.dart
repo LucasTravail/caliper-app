@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -125,6 +126,9 @@ class MqttTransport implements PrinterTransport {
 
 enum PrinterLink { none, connecting, connected, failed }
 
+/// What happened when a print was asked to start.
+enum StartOutcome { started, refused, silent }
+
 /// The link to the user's Bambu Lab printer: connect, keep its status up to date, say why when it fails.
 class PrinterClient extends ChangeNotifier {
   PrinterClient({
@@ -151,7 +155,10 @@ class PrinterClient extends ChangeNotifier {
   StreamSubscription<void>? _closedSub;
   Timer? _timer;
   Completer<void>? _firstReport;
+  Completer<StartOutcome>? _starting;
 
+  /// Why the printer refused the last command, if it said (its own words).
+  String? lastRefusal;
   bool get connected => link == PrinterLink.connected;
 
   void _set(PrinterLink l, {String? err}) {
@@ -209,6 +216,16 @@ class PrinterClient extends ChangeNotifier {
     final part = PrinterStatus.printPart(raw);
     if (part == null) return;
     status = status.merged(part);
+    // the answer to a command: "result": "fail" with a reason, or the state turning to preparing / printing
+    final st = _starting;
+    if (st != null && !st.isCompleted) {
+      if (part['result'] == 'fail' || part['result'] == 'FAIL') {
+        lastRefusal = '${part['reason'] ?? part['err_code'] ?? ''}'.trim();
+        st.complete(StartOutcome.refused);
+      } else if (status.state == 'PREPARE' || status.state == 'RUNNING') {
+        st.complete(StartOutcome.started);
+      }
+    }
     final f = _firstReport;
     if (f != null && !f.isCompleted) f.complete();
     if (connected) notifyListeners();
@@ -232,6 +249,32 @@ class PrinterClient extends ChangeNotifier {
       } catch (_) {}
     }
   }
+
+  /// Sends a raw command to the printer (JSON text).
+  void send(String message) {
+    final p = printer;
+    if (p == null || !connected) return;
+    _t?.publish(requestTopic(p.serial.trim()), message);
+  }
+
+  /// Sends the start command and waits for the printer to show it: started, refused (with its reason), or no sign of life.
+  Future<StartOutcome> sendStart(String message,
+      {Duration wait = const Duration(seconds: 12)}) async {
+    lastRefusal = null;
+    final c = _starting = Completer<StartOutcome>();
+    send(message);
+    try {
+      return await c.future.timeout(wait);
+    } on TimeoutException {
+      return StartOutcome.silent;
+    } finally {
+      _starting = null;
+    }
+  }
+
+  void pause() => send(jsonEncode({'print': {'sequence_id': '1', 'command': 'pause', 'param': ''}}));
+  void resume() => send(jsonEncode({'print': {'sequence_id': '1', 'command': 'resume', 'param': ''}}));
+  void stop() => send(jsonEncode({'print': {'sequence_id': '1', 'command': 'stop', 'param': ''}}));
 
   /// Leaves the printer (the details stay saved).
   Future<void> disconnect() async {

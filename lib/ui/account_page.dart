@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../models/plate_mesh.dart' show buildPlateMesh;
 import '../printer/bambu.dart';
+import '../printer/slicer.dart' show SlicePart;
+import 'print_page.dart';
 import '../printer/printer_client.dart';
 import 'linea_brand.dart';
 import 'premium.dart';
@@ -132,6 +135,41 @@ class AccountPage extends StatelessWidget {
                     style: text.bodySmall),
               ],
             ],
+            if (printer.connected && (s.printing || s.state == 'PAUSE')) ...[
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: s.state == 'PAUSE' ? printer.resume : printer.pause,
+                    icon: Icon(s.state == 'PAUSE' ? Icons.play_arrow : Icons.pause),
+                    label: Text(s.state == 'PAUSE' ? 'Reprendre' : 'Pause'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: c.error),
+                    onPressed: () => _confirmStop(context),
+                    icon: const Icon(Icons.stop),
+                    label: const Text('Arreter'),
+                  ),
+                ),
+              ]),
+            ],
+            if (printer.connected && !s.printing && s.state != 'PAUSE') ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => PrintPage(
+                    printer: printer,
+                    title: 'Cube essai 20 mm',
+                    parts: [SlicePart('Cube 20 x 20 x 10', buildPlateMesh(20, 20, 10, []).tris)],
+                  ),
+                )),
+                icon: const Icon(Icons.view_in_ar),
+                label: const Text('Imprimer un cube d\'essai'),
+              ),
+            ],
             if (printer.link == PrinterLink.failed && printer.error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 10),
@@ -168,6 +206,21 @@ class AccountPage extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _confirmStop(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Arreter l\'impression ?'),
+        content: const Text('L\'impression en cours sera annulee et ne pourra pas reprendre.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Continuer')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Arreter')),
+        ],
+      ),
+    );
+    if (ok == true) printer.stop();
   }
 
   Future<void> _confirmForget(BuildContext context) async {

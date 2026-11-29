@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../ble/caliper_client.dart';
+import '../printer/printer_client.dart';
 import '../models/box_project.dart';
 import '../models/gear_library.dart';
 import '../models/plate_library.dart';
@@ -15,12 +16,16 @@ enum LibraryFilter { all, gears, plates, boxes }
 
 /// The library: every gear, plate and box project the user kept, newest first, with a filter. A tap opens the sheet of the item.
 class LibraryPage extends StatefulWidget {
-  const LibraryPage({super.key, this.filter = LibraryFilter.all, this.client});
+  const LibraryPage(
+      {super.key, this.filter = LibraryFilter.all, this.client, this.printer});
 
   final LibraryFilter filter;
 
   /// The caliper, handed on when a box project is opened to carry on measuring.
   final CaliperClient? client;
+
+  /// The 3D printer link, handed on to a box project so that it can be printed.
+  final PrinterClient? printer;
 
   @override
   State<LibraryPage> createState() => _LibraryPageState();
@@ -96,7 +101,10 @@ class _LibraryPageState extends State<LibraryPage> {
         ? GearDetailPage(gear: e.gear!)
         : e.plate != null
             ? PlateDetailPage(plate: e.plate!)
-            : BoxPage(client: widget.client ?? CaliperClient(), project: e.box);
+            : BoxPage(
+                client: widget.client ?? CaliperClient(),
+                project: e.box,
+                printer: widget.printer);
     await Navigator.of(context)
         .push(MaterialPageRoute<bool>(builder: (_) => page));
     if (mounted) _reload();

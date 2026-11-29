@@ -11,7 +11,10 @@ const _p = BambuPrinter(modelId: 'p1s', ip: '192.168.1.42', serial: '01P00A12345
 
 /// A printer on the network: answers `pushall` with its state, or refuses, or says nothing.
 class FakePrinter implements PrinterTransport {
-  FakePrinter({this.fail, this.silent = false});
+  FakePrinter({this.fail, this.silent = false, this.start = 'run'});
+
+  /// What it does with a start command: "run" (starts), "fail" (refuses, with a reason) or "ignore" (says nothing).
+  final String start;
 
   final String? fail; // connect() throws this message
   final bool silent;
@@ -37,8 +40,18 @@ class FakePrinter implements PrinterTransport {
   @override
   void publish(String topic, String message) {
     published[topic] = message;
+    final cmd = jsonDecode(message) as Map;
     if (silent) return;
-    if (jsonDecode(message)['pushing']?['command'] == 'pushall') {
+    final printCmd = cmd['print']?['command'];
+    if (printCmd == 'project_file') {
+      if (start == 'run') {
+        scheduleMicrotask(() => say({'print': {'gcode_state': 'PREPARE', 'command': 'project_file', 'result': 'success'}}));
+      } else if (start == 'fail') {
+        scheduleMicrotask(() => say({'print': {'command': 'project_file', 'result': 'fail', 'reason': 'file not found'}}));
+      }
+      return;
+    }
+    if (cmd['pushing']?['command'] == 'pushall') {
       scheduleMicrotask(() => say({
             'print': {
               'gcode_state': 'IDLE',

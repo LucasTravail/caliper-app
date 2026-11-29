@@ -1,0 +1,335 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
+
+import 'bambu.dart';
+import 'printer_client.dart' show PrinterException;
+import 'slicer.dart';
+
+// ---------------------------------------------------------------------------------------------------------------
+// The file the printer receives: a sliced 3MF (a zip) with the G-code of the plate inside, as Bambu Studio makes it.
+
+String _xml(String s) => s
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+
+/// The name of the file on the printer: letters, digits and underscores only.
+String printFileName(String title) {
+  final base = title
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+      .replaceAll(RegExp(r'^_+|_+$'), '');
+  return 'linea_${base.isEmpty ? 'piece' : (base.length > 40 ? base.substring(0, 40) : base)}.gcode.3mf';
+}
+
+/// Packs the G-code of [r] and the model into a `.gcode.3mf` for [model].
+Uint8List buildPrintPackage({
+  required SliceResult r,
+  required Float32List tris,
+  required String title,
+  required SliceSettings settings,
+  required BambuModel model,
+}) {
+  // the model: its vertices once each (rounded to a tenth of a micron), then the triangles by index
+  final index = <String, int>{};
+  final verts = StringBuffer(), faces = StringBuffer();
+  int vid(double x, double y, double z) {
+    final key = '${x.toStringAsFixed(4)} ${y.toStringAsFixed(4)} ${z.toStringAsFixed(4)}';
+    return index.putIfAbsent(key, () {
+      verts.write('<vertex x="${x.toStringAsFixed(4)}" y="${y.toStringAsFixed(4)}" z="${z.toStringAsFixed(4)}"/>');
+      return index.length;
+    });
+  }
+
+  for (var t = 0; t + 8 < tris.length; t += 9) {
+    final a = vid(tris[t], tris[t + 1], tris[t + 2]);
+    final b = vid(tris[t + 3], tris[t + 4], tris[t + 5]);
+    final c = vid(tris[t + 6], tris[t + 7], tris[t + 8]);
+    if (a == b || b == c || a == c) continue;
+    faces.write('<triangle v1="$a" v2="$b" v3="$c"/>');
+  }
+  final modelXml = '<?xml version="1.0" encoding="UTF-8"?>\n'
+      '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
+      '<metadata name="Application">Linea Measure</metadata>'
+      '<metadata name="Title">${_xml(title)}</metadata>'
+      '<resources><object id="1" type="model"><mesh><vertices>$verts</vertices><triangles>$faces</triangles></mesh></object></resources>'
+      '<build><item objectid="1" printable="1"/></build></model>';
+
+  final gcode = utf8.encode(r.gcode);
+  final md5Hex = md5.convert(gcode).toString().toUpperCase();
+  final f = settings.filament;
+  final used = r.filamentMeters.toStringAsFixed(2);
+  final grams = r.grams.toStringAsFixed(2);
+
+  final a = Archive();
+  void add(String name, List<int> data) => a.addFile(ArchiveFile(name, data.length, data));
+  add(
+      '[Content_Types].xml',
+      utf8.encode('<?xml version="1.0" encoding="UTF-8"?>\n'
+          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+          '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>'
+          '<Default Extension="config" ContentType="text/xml"/>'
+          '<Default Extension="gcode" ContentType="text/x.gcode"/>'
+          '<Default Extension="md5" ContentType="text/plain"/>'
+          '</Types>'));
+  add(
+      '_rels/.rels',
+      utf8.encode('<?xml version="1.0" encoding="UTF-8"?>\n'
+          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+          '<Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>'
+          '</Relationships>'));
+  add('3D/3dmodel.model', utf8.encode(modelXml));
+  add(
+      'Metadata/model_settings.config',
+      utf8.encode('<?xml version="1.0" encoding="UTF-8"?>\n'
+          '<config><plate>'
+          '<metadata key="plater_id" value="1"/>'
+          '<metadata key="plater_name" value=""/>'
+          '<metadata key="locked" value="false"/>'
+          '<metadata key="gcode_file" value="Metadata/plate_1.gcode"/>'
+          '</plate></config>'));
+  add(
+      'Metadata/slice_info.config',
+      utf8.encode('<?xml version="1.0" encoding="UTF-8"?>\n'
+          '<config><header>'
+          '<header_item key="X-BBL-Client-Type" value="slicer"/>'
+          '<header_item key="X-BBL-Client-Version" value="02.00.00.00"/>'
+          '</header><plate>'
+          '<metadata key="index" value="1"/>'
+          '<metadata key="nozzle_diameters" value="0.4"/>'
+          '<metadata key="prediction" value="${r.seconds.round()}"/>'
+          '<metadata key="weight" value="$grams"/>'
+          '<filament id="1" tray_info_idx="" type="${f.label}" color="#FFFFFF" used_m="$used" used_g="$grams"/>'
+          '</plate></config>'));
+  add(
+      'Metadata/project_settings.config',
+      utf8.encode(jsonEncode({
+        'printer_model': model.label,
+        'nozzle_diameter': ['0.4'],
+        'filament_type': [f.label],
+        'layer_height': settings.layerHeight.toString(),
+        'wall_loops': settings.walls.toString(),
+        'sparse_infill_density': '${settings.infill}%',
+        'from': 'Linea Measure',
+      })));
+  add('Metadata/plate_1.gcode', gcode);
+  add('Metadata/plate_1.gcode.md5', utf8.encode(md5Hex));
+  final zip = ZipEncoder().encode(a);
+  return Uint8List.fromList(zip);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The commands
+
+/// The MQTT message that starts the print of a `.gcode.3mf` that is on the printer's SD card.
+String projectFileCommand({
+  required String fileName,
+  required String title,
+  required BambuModel model,
+  bool bedLevelling = true,
+}) =>
+    jsonEncode({
+      'print': {
+        'sequence_id': '${DateTime.now().millisecondsSinceEpoch % 100000}',
+        'command': 'project_file',
+        'param': 'Metadata/plate_1.gcode',
+        'project_id': '0',
+        'profile_id': '0',
+        'task_id': '0',
+        'subtask_id': '0',
+        'subtask_name': title,
+        'file': '',
+        'url': 'file:///sdcard/$fileName',
+        'md5': '',
+        'timelapse': false,
+        'bed_type': 'auto',
+        'bed_levelling': bedLevelling,
+        'flow_cali': false,
+        'vibration_cali': false,
+        'layer_inspect': false,
+        'use_ams': false,
+        'ams_mapping': [-1],
+        'ams_mapping2': [
+          {'ams_id': 255, 'slot_id': 255}
+        ],
+      }
+    });
+
+/// `pause`, `resume` or `stop`.
+String controlCommand(String what) => jsonEncode({
+      'print': {'sequence_id': '${DateTime.now().millisecondsSinceEpoch % 100000}', 'command': what, 'param': ''}
+    });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sending the file: FTPS on port 990 (TLS from the first byte), user `bblp`, the access code as password.
+
+/// A file transfer to the printer's SD card. The printer's certificate is its own, so it is accepted as is (the link stays
+/// on the home network). Set [secure] to false only to test against a plain FTP server.
+class FtpsUploader {
+  FtpsUploader({this.secure = true, this.port = 990, this.timeout = const Duration(seconds: 15)});
+
+  final bool secure;
+  final int port;
+  final Duration timeout;
+
+  Future<void> upload({
+    required String host,
+    required String password,
+    required String remoteName,
+    required Uint8List bytes,
+    String user = 'bblp',
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    Socket? control;
+    Socket? data;
+    try {
+      control = secure
+          ? await SecureSocket.connect(host, port,
+              onBadCertificate: (_) => true, timeout: timeout)
+          : await Socket.connect(host, port, timeout: timeout);
+      final reader = _Replies(control);
+      Future<(int, String)> cmd(String line) async {
+        control!.write('$line\r\n');
+        return reader.next(timeout);
+      }
+
+      Never fail(int code, String text, String doing) => throw PrinterException(_explain(code, text, doing));
+
+      var r = await reader.next(timeout);
+      if (r.$1 != 220) fail(r.$1, r.$2, 'connexion');
+      r = await cmd('USER $user');
+      if (r.$1 != 331 && r.$1 != 230) fail(r.$1, r.$2, 'identification');
+      if (r.$1 == 331) {
+        r = await cmd('PASS $password');
+        if (r.$1 != 230) fail(r.$1, r.$2, 'identification');
+      }
+      if (secure) {
+        r = await cmd('PBSZ 0');
+        if (r.$1 != 200) fail(r.$1, r.$2, 'securisation');
+        r = await cmd('PROT P');
+        if (r.$1 != 200) fail(r.$1, r.$2, 'securisation');
+      }
+      r = await cmd('TYPE I');
+      if (r.$1 != 200) fail(r.$1, r.$2, 'preparation');
+      r = await cmd('PASV');
+      if (r.$1 != 227) fail(r.$1, r.$2, 'preparation');
+      final m = RegExp(r'(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)').firstMatch(r.$2);
+      if (m == null) fail(r.$1, r.$2, 'preparation');
+      final dataPort = int.parse(m.group(5)!) * 256 + int.parse(m.group(6)!);
+      try {
+        data = secure
+            ? await SecureSocket.connect(host, dataPort,
+                onBadCertificate: (_) => true, timeout: timeout)
+            : await Socket.connect(host, dataPort, timeout: timeout);
+      } on HandshakeException {
+        throw PrinterException(_sessionReuse);
+      }
+      // the STOR answer may come before or after the data connection is accepted
+      control.write('STOR $remoteName\r\n');
+      r = await reader.next(timeout);
+      if (r.$1 != 150 && r.$1 != 125) {
+        data.destroy();
+        fail(r.$1, r.$2, 'envoi');
+      }
+      const chunk = 16384;
+      for (var i = 0; i < bytes.length; i += chunk) {
+        final end = i + chunk > bytes.length ? bytes.length : i + chunk;
+        data.add(Uint8List.sublistView(bytes, i, end));
+        await data.flush();
+        onProgress?.call(end, bytes.length);
+      }
+      await data.close();
+      data = null;
+      r = await reader.next(const Duration(seconds: 30));
+      if (r.$1 != 226 && r.$1 != 250) fail(r.$1, r.$2, 'envoi');
+      try {
+        await cmd('QUIT');
+      } catch (_) {}
+    } on PrinterException {
+      rethrow;
+    } on SocketException {
+      throw PrinterException(
+          'Transfert impossible : l\'imprimante ne repond pas sur le port 990. Verifiez le mode LAN et le Wi-Fi.');
+    } on HandshakeException {
+      throw PrinterException(_sessionReuse);
+    } on TimeoutException {
+      throw PrinterException('L\'imprimante ne repond plus pendant le transfert.');
+    } finally {
+      data?.destroy();
+      control?.destroy();
+    }
+  }
+
+  static const _sessionReuse =
+      'L\'imprimante a refuse la connexion de transfert (elle exige de reutiliser la session securisee, ce que ce telephone ne sait pas encore faire). '
+      'Le fichier peut s\'exporter pour Bambu Studio.';
+
+  static String _explain(int code, String text, String doing) {
+    if (code == 530) return 'Code d\'acces refuse pendant le transfert : verifiez-le dans « Mon compte ».';
+    if (code == 550 || code == 553 || code == 552 || code == 452) {
+      return 'L\'imprimante n\'a pas pu ecrire le fichier : carte SD absente, pleine ou protegee ?';
+    }
+    if (code == 522 || code == 425 || code == 421 && text.toLowerCase().contains('ssl')) {
+      return _sessionReuse;
+    }
+    return 'Transfert refuse a l\'etape « $doing » ($code ${text.trim()}).';
+  }
+}
+
+/// The server's replies: three digits and a text, possibly over several lines ("226-..." until "226 ...").
+class _Replies {
+  _Replies(Stream<List<int>> s) {
+    _sub = s.listen((d) {
+      _buf += utf8.decode(d, allowMalformed: true);
+      _pump();
+    }, onDone: () {
+      _closed = true;
+      _pump();
+    }, onError: (Object e) {
+      _closed = true;
+      _error = e;
+      _pump();
+    });
+  }
+
+  late final StreamSubscription<List<int>> _sub;
+  String _buf = '';
+  bool _closed = false;
+  Object? _error;
+  final _ready = <(int, String)>[];
+  Completer<void>? _wait;
+
+  void _pump() {
+    while (true) {
+      final nl = _buf.indexOf('\n');
+      if (nl < 0) break;
+      final line = _buf.substring(0, nl).replaceAll('\r', '');
+      _buf = _buf.substring(nl + 1);
+      final m = RegExp(r'^(\d{3})([ -])(.*)$').firstMatch(line);
+      if (m == null) continue;
+      // "226-..." starts a reply of several lines, the last one has a space: "226 ..."
+      if (m.group(2) == ' ') _ready.add((int.parse(m.group(1)!), m.group(3)!));
+    }
+    final w = _wait;
+    if (w != null && !w.isCompleted && (_ready.isNotEmpty || _closed)) w.complete();
+  }
+
+  Future<(int, String)> next(Duration timeout) async {
+    if (_ready.isEmpty && !_closed) {
+      _wait = Completer<void>();
+      await _wait!.future.timeout(timeout);
+    }
+    if (_ready.isNotEmpty) return _ready.removeAt(0);
+    if (_error != null) throw _error!;
+    throw const SocketException('connexion fermee');
+  }
+
+  void dispose() => _sub.cancel();
+}

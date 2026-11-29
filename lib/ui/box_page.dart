@@ -12,6 +12,8 @@ import '../ble/caliper_client.dart';
 import '../models/box.dart';
 import '../models/box_project.dart';
 import '../models/gear.dart' show GearMesh, writeBinaryStl;
+import '../printer/printer_client.dart';
+import '../printer/slicer.dart' show SlicePart;
 import 'ai_model_picker.dart';
 import 'board_schematic.dart';
 import 'connection_chip.dart';
@@ -20,6 +22,7 @@ import 'gear_widgets.dart' show GearViewer;
 import 'guided_measure.dart';
 import 'library_page.dart';
 import 'plate_page.dart' show KeyDialog;
+import 'print_page.dart';
 import 'premium.dart';
 import 'tool_icons.dart';
 
@@ -27,7 +30,8 @@ import 'tool_icons.dart';
 /// board flat and has every dimension measured with the Caliper, and the box appears in 3D with its two STL files.
 /// The project (name, conversation, plan) is kept on the phone from the first message.
 class BoxPage extends StatefulWidget {
-  const BoxPage({super.key, required this.client, this.network, this.project});
+  const BoxPage(
+      {super.key, required this.client, this.network, this.project, this.printer});
 
   final CaliperClient client;
 
@@ -36,6 +40,9 @@ class BoxPage extends StatefulWidget {
 
   /// A saved project to carry on with.
   final BoxProject? project;
+
+  /// The 3D printer link: with it, the box can be printed from here.
+  final PrinterClient? printer;
 
   @override
   State<BoxPage> createState() => _BoxPageState();
@@ -784,11 +791,34 @@ class _BoxPageState extends State<BoxPage> {
                   ),
                 ),
               ]),
+              if (widget.printer != null) ...[
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: _print,
+                  icon: const Icon(Icons.print),
+                  label: const Text('Imprimer sur mon imprimante 3D'),
+                ),
+              ],
             ],
           ],
         ),
       ),
     );
+  }
+
+  void _print() {
+    final p = _parts;
+    if (p == null) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => PrintPage(
+        printer: widget.printer!,
+        title: _title,
+        parts: [
+          SlicePart('Socle', p.base.tris),
+          SlicePart('Couvercle', p.lid.tris),
+        ],
+      ),
+    ));
   }
 
   Future<void> _share(String which) async {
