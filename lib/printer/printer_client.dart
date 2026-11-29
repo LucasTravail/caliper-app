@@ -159,6 +159,14 @@ class PrinterClient extends ChangeNotifier {
 
   /// Why the printer refused the last command, if it said (its own words).
   String? lastRefusal;
+
+  /// The last exchanges about a command (what was sent, what the printer answered), for the technical details.
+  final List<String> exchanges = [];
+
+  void _note(String s) {
+    exchanges.add(s);
+    if (exchanges.length > 12) exchanges.removeAt(0);
+  }
   bool get connected => link == PrinterLink.connected;
 
   void _set(PrinterLink l, {String? err}) {
@@ -216,6 +224,13 @@ class PrinterClient extends ChangeNotifier {
     final part = PrinterStatus.printPart(raw);
     if (part == null) return;
     status = status.merged(part);
+    // answers to commands, and errors, are kept to be shown if a print does not start
+    final cmd = part['command'];
+    final err = part['print_error'];
+    if ((cmd is String && cmd != 'push_status' && cmd != 'pushall') || (err is num && err != 0)) {
+      const keys = ['command', 'result', 'reason', 'err_code', 'print_error', 'gcode_state', 'mc_print_stage', 'sequence_id'];
+      _note('recu : ${jsonEncode({for (final k in keys) if (part.containsKey(k)) k: part[k]})}');
+    }
     // the answer to a command: "result": "fail" with a reason, or the state turning to preparing / printing
     final st = _starting;
     if (st != null && !st.isCompleted) {
@@ -261,6 +276,7 @@ class PrinterClient extends ChangeNotifier {
   Future<StartOutcome> sendStart(String message,
       {Duration wait = const Duration(seconds: 12)}) async {
     lastRefusal = null;
+    _note('envoye : ${message.length > 700 ? message.substring(0, 700) : message}');
     final c = _starting = Completer<StartOutcome>();
     send(message);
     try {

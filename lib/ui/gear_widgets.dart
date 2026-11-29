@@ -345,6 +345,8 @@ class GearViewer extends StatefulWidget {
     this.pitch = 1.0,
     this.expand = false,
     this.fullscreenButton = true,
+    this.color = const Color(0xFF96AABE),
+    this.plate,
   });
 
   final GearMesh mesh;
@@ -355,6 +357,10 @@ class GearViewer extends StatefulWidget {
 
   /// Show the button that opens the model on the whole screen.
   final bool fullscreenButton;
+
+  /// The colour of the part, and optionally a plate under it (drawn in grey).
+  final Color color;
+  final GearMesh? plate;
 
   /// First point of view: turn about the vertical axis, and tilt (0 = looking straight down, 1.57 = from the side).
   final double yaw, pitch;
@@ -381,11 +387,25 @@ class _GearViewerState extends State<GearViewer> {
   @override
   void didUpdateWidget(GearViewer old) {
     super.didUpdateWidget(old);
-    if (!identical(old.mesh, widget.mesh)) _prepare();
+    if (!identical(old.mesh, widget.mesh) || !identical(old.plate, widget.plate)) _prepare();
   }
 
+  GearMesh? _scene; // the plate and the part in one list, the plate first
+  int _plateTris = 0;
+
   void _prepare() {
-    final v = widget.mesh.tris, n = widget.mesh.count;
+    final pl = widget.plate;
+    if (pl != null) {
+      final all = Float32List(pl.tris.length + widget.mesh.tris.length)
+        ..setRange(0, pl.tris.length, pl.tris)
+        ..setRange(pl.tris.length, pl.tris.length + widget.mesh.tris.length, widget.mesh.tris);
+      _scene = GearMesh(all);
+      _plateTris = pl.count;
+    } else {
+      _scene = widget.mesh;
+      _plateTris = 0;
+    }
+    final v = _scene!.tris, n = _scene!.count;
     _normals = Float32List(n * 3);
     _centres = Float32List(n * 3);
     // the middle of the bounding box: a box or a plate is not drawn around the origin like a gear
@@ -457,6 +477,8 @@ class _GearViewerState extends State<GearViewer> {
             Positioned.fill(
               child: GearViewer(
                   mesh: widget.mesh,
+                  color: widget.color,
+                  plate: widget.plate,
                   expand: true,
                   fullscreenButton: false,
                   yaw: _yaw,
@@ -502,8 +524,8 @@ class _GearViewerState extends State<GearViewer> {
         }
       }),
       child: CustomPaint(
-        painter: _ViewerPainter(widget.mesh, _normals, _centres, _radius, _cx,
-            _cy, _cz, _yaw, _pitch, _zoom, _pan),
+        painter: _ViewerPainter(_scene!, _normals, _centres, _radius, _cx, _cy,
+            _cz, _yaw, _pitch, _zoom, _pan, _plateTris, widget.color),
         child: const SizedBox.expand(),
       ),
     );
@@ -535,12 +557,15 @@ class _GearViewerState extends State<GearViewer> {
 
 class _ViewerPainter extends CustomPainter {
   _ViewerPainter(this.mesh, this.normals, this.centres, this.radius, this.cx,
-      this.cy, this.cz, this.yaw, this.pitch, this.zoom, this.pan);
+      this.cy, this.cz, this.yaw, this.pitch, this.zoom, this.pan,
+      [this.plateTris = 0, this.partColor = const Color(0xFF96AABE)]);
 
   final GearMesh mesh;
   final Float32List normals, centres;
   final double radius, cx, cy, cz, yaw, pitch, zoom;
   final Offset pan;
+  final int plateTris;
+  final Color partColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -569,7 +594,8 @@ class _ViewerPainter extends CustomPainter {
       if (nz <= 0) continue; // faces turned away
       final (_, _, dz) = rot(centres[i * 3].toDouble(),
           centres[i * 3 + 1].toDouble(), centres[i * 3 + 2].toDouble());
-      depth[i] = dz;
+      // the plate is one big flat piece under the part: drawn first from above (last from below), not sorted with the small triangles
+      depth[i] = i < plateTris ? (pitch >= 0 ? -1e9 : 1e9) : dz;
       shade[i] = 0.28 +
           0.72 * math.max(0, nx * light.$1 + ny * light.$2 + nz * light.$3);
       order.add(i);
@@ -581,11 +607,12 @@ class _ViewerPainter extends CustomPainter {
     for (var t = 0; t < order.length; t++) {
       final i = order[t];
       final s = shade[i];
+      final base = i < plateTris ? const Color(0xFF3A4048) : partColor;
       final color = Color.fromARGB(
               255,
-              (150 * s + 25).round().clamp(0, 255),
-              (170 * s + 28).round().clamp(0, 255),
-              (190 * s + 30).round().clamp(0, 255))
+              ((base.r * 255) * s + 26).round().clamp(0, 255),
+              ((base.g * 255) * s + 26).round().clamp(0, 255),
+              ((base.b * 255) * s + 26).round().clamp(0, 255))
           .toARGB32();
       for (var q = 0; q < 3; q++) {
         final k = i * 9 + q * 3;

@@ -14,6 +14,23 @@ class FilamentProfile {
   final int fan;
 }
 
+extension FilamentProfileTweaks on FilamentProfile {
+  /// The same filament with another nozzle temperature (the one a spool asks for, kept within the printer's limits).
+  FilamentProfile withNozzle(double nozzleTemp) =>
+      FilamentProfile(id, label, nozzleTemp, bed, density, fan, hint);
+}
+
+/// The profile that fits what an AMS slot says it holds ("PLA", "PETG-CF", "ASA"...), or null for a material not known here.
+String? materialIdOf(String type) {
+  final t = type.toUpperCase();
+  if (t.contains('PETG')) return 'petg';
+  if (t.contains('PLA')) return 'pla';
+  if (t.contains('ABS')) return 'abs';
+  if (t.contains('ASA')) return 'asa';
+  if (t.contains('TPU')) return 'tpu';
+  return null;
+}
+
 const List<FilamentProfile> filamentProfiles = [
   FilamentProfile('pla', 'PLA', 220, 55, 1.24, 100, 'le plus simple'),
   FilamentProfile('petg', 'PETG', 250, 70, 1.27, 50, 'solide, un peu souple'),

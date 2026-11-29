@@ -14,7 +14,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'printer_test.dart' show FakePrinter;
+import 'printer_test.dart' show FakePrinter, amsReport;
 
 const _p = BambuPrinter(modelId: 'h2s', ip: '192.168.1.42', serial: '094000000000000');
 
@@ -82,6 +82,7 @@ SliceResult _sliceCube() {
 }
 
 void main() {
+  amsTests();
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
@@ -258,5 +259,144 @@ void main() {
     final r = _sliceCube();
     expect(r.layers, greaterThan(20));
     expect(r.gcode, contains('M109 S220'));
+  });
+}
+
+void amsTests() {
+  group('the AMS', () {
+    test('the slots are read from the printer report, empty ones included', () {
+      final s = const PrinterStatus().merged(Map<String, dynamic>.from(amsReport));
+      expect(s.trays.length, 4);
+      expect(s.loaded.map((t) => t.type), ['PLA', 'PETG', 'ABS']);
+      final petg = s.trays[1];
+      expect(petg.where, 'AMS 1  -  emplacement 2');
+      expect(petg.colorHex, '1976D2'); // the alpha byte is dropped
+      expect(petg.brand, 'PETG HF');
+      expect(petg.infoIdx, 'GFG00');
+      expect(petg.tempMin, 230);
+      expect(petg.tempMax, 260);
+      expect(petg.remain, 55);
+      expect(petg.globalIndex, 1);
+      expect(s.trays[2].empty, isTrue);
+      expect(s.trayNow, 1);
+      // the external spool is empty here
+      expect(s.external!.empty, isTrue);
+      expect(s.loaded.any((t) => t.external), isFalse);
+    });
+
+    test('a partial report changes only the slot it names', () {
+      var s = const PrinterStatus().merged(Map<String, dynamic>.from(amsReport));
+      s = s.merged({
+        'ams': {
+          'ams': [
+            {
+              'id': '0',
+              'tray': [
+                {'id': '1', 'tray_type': 'PLA', 'tray_color': 'FF0000FF'}
+              ]
+            }
+          ]
+        }
+      });
+      expect(s.trays.length, 4);
+      expect(s.trays[1].type, 'PLA');
+      expect(s.trays[1].colorHex, 'FF0000');
+      expect(s.trays[0].type, 'PLA'); // untouched
+      expect(s.trays[3].type, 'ABS');
+      expect(s.trayNow, 1); // not mentioned: kept
+    });
+
+    test('a second AMS and an AMS HT get their own numbers', () {
+      final s = const PrinterStatus().merged({
+        'ams': {
+          'ams': [
+            {'id': '1', 'tray': [{'id': '2', 'tray_type': 'ASA', 'tray_color': '000000FF'}]},
+            {'id': '128', 'tray': [{'id': '0', 'tray_type': 'TPU', 'tray_color': 'FFFF00FF'}]},
+          ]
+        }
+      });
+      final asa = s.trays.firstWhere((t) => t.type == 'ASA');
+      expect(asa.globalIndex, 6); // 1 x 4 + 2
+      expect(asa.where, 'AMS 2  -  emplacement 3');
+      final ht = s.trays.firstWhere((t) => t.type == 'TPU');
+      expect(ht.where, startsWith('AMS HT'));
+    });
+
+    test('the external spool, when it holds a filament', () {
+      final s = const PrinterStatus().merged({
+        'vt_tray': {'id': '254', 'tray_type': 'PLA', 'tray_color': '00FF00FF'}
+      });
+      expect(s.external!.external, isTrue);
+      expect(s.loaded.single.type, 'PLA');
+      expect(s.loaded.single.where, 'Bobine externe');
+      expect(s.loaded.single.globalIndex, 254);
+    });
+
+    test('odd values do not break the reading', () {
+      final s = const PrinterStatus().merged({
+        'ams': {
+          'ams': [
+            {'id': 'x', 'tray': [{'id': 'y', 'tray_color': 'zz', 'remain': 'abc'}, 'junk']},
+            'junk',
+          ],
+          'tray_now': 'n/a',
+        },
+        'print_error': '50348044',
+      });
+      expect(s.trays.single.colorHex, '');
+      expect(s.trays.single.remain, isNull);
+      expect(s.trayNow, isNull);
+      expect(s.printError, 50348044);
+    });
+
+    test('the material of a slot is recognised, "PETG-CF" is not PLA', () {
+      expect(materialIdOf('PLA'), 'pla');
+      expect(materialIdOf('PLA-CF'), 'pla');
+      expect(materialIdOf('PETG'), 'petg');
+      expect(materialIdOf('PETG-CF'), 'petg');
+      expect(materialIdOf('ABS'), 'abs');
+      expect(materialIdOf('ASA'), 'asa');
+      expect(materialIdOf('TPU'), 'tpu');
+      expect(materialIdOf('PA6-CF'), isNull);
+      expect(materialIdOf(''), isNull);
+    });
+  });
+
+  group('the filament in the start command', () {
+    Map<String, dynamic> cmd(String model, AmsTray? tray) => (jsonDecode(projectFileCommand(
+            fileName: 'f.gcode.3mf', title: 't', model: bambuModelById(model), tray: tray, md5: 'ABC'))
+        as Map)['print'] as Map<String, dynamic>;
+
+    test('H2: one entry for the one filament, as a global number and as unit + slot', () {
+      final c = cmd('h2s', const AmsTray(amsId: 0, slot: 2, type: 'PLA'));
+      expect(c['use_ams'], true);
+      expect(c['ams_mapping'], [2]);
+      expect(c['ams_mapping2'], [
+        {'ams_id': 0, 'slot_id': 2}
+      ]);
+      expect(c['md5'], 'ABC');
+      final c2 = cmd('h2s', const AmsTray(amsId: 1, slot: 1, type: 'PLA'));
+      expect(c2['ams_mapping'], [5]);
+      expect(c2['ams_mapping2'], [
+        {'ams_id': 1, 'slot_id': 1}
+      ]);
+    });
+
+    test('older printers: five entries, filled from the end', () {
+      final c = cmd('p1s', const AmsTray(amsId: 0, slot: 3, type: 'PLA'));
+      expect(c['ams_mapping'], [-1, -1, -1, -1, 3]);
+      expect(c['use_ams'], true);
+    });
+
+    test('the external spool, or no choice at all, does not use the AMS', () {
+      for (final t in [const AmsTray(amsId: 254, slot: 254, type: 'PLA'), null]) {
+        final c = cmd('h2s', t);
+        expect(c['use_ams'], false);
+        expect(c['ams_mapping'], [254]);
+        expect(c['ams_mapping2'], [
+          {'ams_id': 255, 'slot_id': 255}
+        ]);
+      }
+    });
   });
 }

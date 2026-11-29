@@ -35,6 +35,8 @@ Uint8List buildPrintPackage({
   required String title,
   required SliceSettings settings,
   required BambuModel model,
+  String colorHex = 'FFFFFF',
+  String infoIdx = '',
 }) {
   // the model: its vertices once each (rounded to a tenth of a micron), then the triangles by index
   final index = <String, int>{};
@@ -106,7 +108,7 @@ Uint8List buildPrintPackage({
           '<metadata key="nozzle_diameters" value="0.4"/>'
           '<metadata key="prediction" value="${r.seconds.round()}"/>'
           '<metadata key="weight" value="$grams"/>'
-          '<filament id="1" tray_info_idx="" type="${f.label}" color="#FFFFFF" used_m="$used" used_g="$grams"/>'
+          '<filament id="1" tray_info_idx="${_xml(infoIdx)}" type="${f.label}" color="#$colorHex" used_m="$used" used_g="$grams"/>'
           '</plate></config>'));
   add(
       'Metadata/project_settings.config',
@@ -128,40 +130,57 @@ Uint8List buildPrintPackage({
 // ---------------------------------------------------------------------------------------------------------------
 // The commands
 
-/// The MQTT message that starts the print of a `.gcode.3mf` that is on the printer's SD card.
+/// The MQTT message that starts the print of a `.gcode.3mf` that is on the printer's SD card, on the filament [tray]
+/// (a slot of the AMS, the external spool, or null when nothing was chosen).
+///
+/// The printer pauses instead of starting when this mapping is wrong, so it follows what the printer reports: the global
+/// number of the slot is `AMS number x 4 + slot`; the H2 series also wants the same thing as `{ams_id, slot_id}`.
 String projectFileCommand({
   required String fileName,
   required String title,
   required BambuModel model,
+  AmsTray? tray,
+  String md5 = '',
   bool bedLevelling = true,
-}) =>
-    jsonEncode({
-      'print': {
-        'sequence_id': '${DateTime.now().millisecondsSinceEpoch % 100000}',
-        'command': 'project_file',
-        'param': 'Metadata/plate_1.gcode',
-        'project_id': '0',
-        'profile_id': '0',
-        'task_id': '0',
-        'subtask_id': '0',
-        'subtask_name': title,
-        'file': '',
-        'url': 'file:///sdcard/$fileName',
-        'md5': '',
-        'timelapse': false,
-        'bed_type': 'auto',
-        'bed_levelling': bedLevelling,
-        'flow_cali': false,
-        'vibration_cali': false,
-        'layer_inspect': false,
-        'use_ams': false,
-        'ams_mapping': [-1],
-        'ams_mapping2': [
-          {'ams_id': 255, 'slot_id': 255}
-        ],
-      }
-    });
-
+}) {
+  final external = tray == null || tray.external;
+  final useAms = tray != null && !tray.external;
+  final global = tray?.globalIndex ?? 254;
+  final mapping = model.family == BambuFamily.h2
+      // one entry for the one filament of the file
+      ? [global]
+      // the older printers want 5 entries, filled from the end
+      : [-1, -1, -1, -1, global];
+  final mapping2 = [
+    external
+        ? {'ams_id': 255, 'slot_id': 255}
+        : {'ams_id': tray.amsId, 'slot_id': tray.slot}
+  ];
+  return jsonEncode({
+    'print': {
+      'sequence_id': '${DateTime.now().millisecondsSinceEpoch % 100000}',
+      'command': 'project_file',
+      'param': 'Metadata/plate_1.gcode',
+      'project_id': '0',
+      'profile_id': '0',
+      'task_id': '0',
+      'subtask_id': '0',
+      'subtask_name': title,
+      'file': '',
+      'url': 'file:///sdcard/$fileName',
+      'md5': md5,
+      'timelapse': false,
+      'bed_type': 'auto',
+      'bed_levelling': bedLevelling,
+      'flow_cali': false,
+      'vibration_cali': false,
+      'layer_inspect': false,
+      'use_ams': useAms,
+      'ams_mapping': mapping,
+      'ams_mapping2': mapping2,
+    }
+  });
+}
 /// `pause`, `resume` or `stop`.
 String controlCommand(String what) => jsonEncode({
       'print': {'sequence_id': '${DateTime.now().millisecondsSinceEpoch % 100000}', 'command': what, 'param': ''}

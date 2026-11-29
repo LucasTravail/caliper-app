@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/painting.dart' show Color;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -82,6 +83,61 @@ String pushAllMessage() => jsonEncode({
       'pushing': {'sequence_id': '1', 'command': 'pushall', 'version': 1, 'push_target': 1}
     });
 
+/// A filament slot of the AMS (or the external spool), as the printer reports it.
+class AmsTray {
+  const AmsTray({
+    required this.amsId,
+    required this.slot,
+    this.type = '',
+    this.brand = '',
+    this.colorHex = '',
+    this.infoIdx = '',
+    this.remain,
+    this.tempMin,
+    this.tempMax,
+  });
+
+  /// Which AMS (0 for the first; 128 and up for an AMS HT) and which slot in it (0 to 3). The external spool is 254 / 254.
+  final int amsId, slot;
+
+  /// `PLA`, `PETG`... empty when the slot has no filament.
+  final String type, brand;
+
+  /// The colour as `RRGGBB` (empty if unknown), and the printer's reference of the filament (`GFA00`...).
+  final String colorHex, infoIdx;
+
+  /// What is left on the spool, in percent, and the temperatures the filament accepts.
+  final int? remain;
+  final double? tempMin, tempMax;
+
+  bool get empty => type.trim().isEmpty;
+  bool get external => amsId == 254;
+
+  /// The number the printer uses for this slot over all the AMS: AMS number x 4 + slot.
+  int get globalIndex => external ? 254 : amsId * 4 + slot;
+
+  /// "AMS 1 - emplacement 3", or "Bobine externe".
+  String get where => external ? 'Bobine externe' : 'AMS ${amsId >= 128 ? 'HT' : amsId + 1}  -  emplacement ${slot + 1}';
+
+  Color? get color => colorHex.length == 6 ? Color(0xFF000000 | int.parse(colorHex, radix: 16)) : null;
+
+  static AmsTray fromJson(int amsId, Map<String, dynamic> j) {
+    double? d(String k) => double.tryParse('${j[k]}');
+    final c = '${j['tray_color'] ?? ''}'.toUpperCase();
+    return AmsTray(
+      amsId: amsId,
+      slot: int.tryParse('${j['id']}') ?? 0,
+      type: '${j['tray_type'] ?? ''}',
+      brand: '${j['tray_sub_brands'] ?? ''}',
+      colorHex: c.length >= 6 && RegExp(r'^[0-9A-F]+$').hasMatch(c) ? c.substring(0, 6) : '',
+      infoIdx: '${j['tray_info_idx'] ?? ''}',
+      remain: j['remain'] is num ? (j['remain'] as num).toInt() : int.tryParse('${j['remain']}'),
+      tempMin: d('nozzle_temp_min'),
+      tempMax: d('nozzle_temp_max'),
+    );
+  }
+}
+
 /// What the printer says it is doing, merged from its reports (a report holds only what changed).
 class PrinterStatus {
   const PrinterStatus({
@@ -96,6 +152,10 @@ class PrinterStatus {
     this.layer,
     this.totalLayers,
     this.wifi,
+    this.trays = const [],
+    this.external,
+    this.trayNow,
+    this.printError,
   });
 
   /// `IDLE`, `PREPARE`, `RUNNING`, `PAUSE`, `FINISH` or `FAILED`.
@@ -104,6 +164,21 @@ class PrinterStatus {
   final double? nozzle, nozzleTarget, bed, bedTarget;
   final int? remainingMin, layer, totalLayers;
   final String? job, wifi;
+
+  /// The filament slots of the AMS (empty ones included), the external spool, and the slot in use.
+  final List<AmsTray> trays;
+  final AmsTray? external;
+  final int? trayNow;
+
+  /// The printer's error code, 0 or null when all is well.
+  final int? printError;
+
+  /// The slots that hold a filament, plus the external spool if it holds one.
+  List<AmsTray> get loaded => [
+        for (final t in trays)
+          if (!t.empty) t,
+        if (external != null && !external!.empty) external!,
+      ];
 
   /// In French, for the screen.
   String get stateText => switch (state) {
@@ -131,9 +206,50 @@ class PrinterStatus {
       final v = report[k];
       return v is num ? v.toInt() : int.tryParse('$v');
     }
+
     String? s(String k) {
       final v = report[k];
       return v is String && v.isNotEmpty ? v : null;
+    }
+
+    // the AMS: units with their slots, kept by (unit, slot) so that a partial report only changes what it names
+    var nextTrays = trays;
+    var nextNow = trayNow;
+    final ams = report['ams'];
+    if (ams is Map) {
+      final units = ams['ams'];
+      if (units is List) {
+        final byKey = {for (final t in trays) (t.amsId, t.slot): t};
+        for (final u in units) {
+          if (u is! Map) continue;
+          final id = int.tryParse('${u['id']}') ?? 0;
+          final list = u['tray'];
+          if (list is! List) continue;
+          for (final t in list) {
+            if (t is! Map) continue;
+            final tray = AmsTray.fromJson(id, Map<String, dynamic>.from(t));
+            byKey[(tray.amsId, tray.slot)] = tray;
+          }
+        }
+        nextTrays = byKey.values.toList()
+          ..sort((a, b) => a.globalIndex.compareTo(b.globalIndex));
+      }
+      if (ams.containsKey('tray_now')) nextNow = int.tryParse('${ams['tray_now']}');
+    }
+    var nextExternal = external;
+    final vt = report['vt_tray'];
+    if (vt is Map) {
+      final t = AmsTray.fromJson(254, Map<String, dynamic>.from(vt));
+      nextExternal = AmsTray(
+          amsId: 254,
+          slot: 254,
+          type: t.type,
+          brand: t.brand,
+          colorHex: t.colorHex,
+          infoIdx: t.infoIdx,
+          remain: t.remain,
+          tempMin: t.tempMin,
+          tempMax: t.tempMax);
     }
 
     return PrinterStatus(
@@ -156,6 +272,10 @@ class PrinterStatus {
           ? i('total_layer_num')
           : totalLayers,
       wifi: s('wifi_signal') ?? wifi,
+      trays: nextTrays,
+      external: nextExternal,
+      trayNow: nextNow,
+      printError: report.containsKey('print_error') ? i('print_error') : printError,
     );
   }
 
@@ -170,7 +290,6 @@ class PrinterStatus {
     return null;
   }
 }
-
 // ---- keeping the printer ----
 
 /// The printer the user set up: its details in the preferences, its access code in the phone's secure storage.

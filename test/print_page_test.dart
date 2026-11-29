@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+import 'dart:convert';
 
 import 'package:archive/archive.dart';
 import 'package:caliper_app/models/plate_mesh.dart';
@@ -6,7 +6,9 @@ import 'package:caliper_app/printer/bambu.dart';
 import 'package:caliper_app/printer/bambu_print.dart';
 import 'package:caliper_app/printer/printer_client.dart';
 import 'package:caliper_app/printer/slicer.dart';
+import 'package:caliper_app/ui/gear_widgets.dart' show GearViewer;
 import 'package:caliper_app/ui/print_page.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,7 +36,7 @@ Future<PrinterClient> _connected(FakePrinter fake) async {
 }
 
 Future<void> _open(WidgetTester tester, Widget page) async {
-  tester.view.physicalSize = const Size(1080, 3000);
+  tester.view.physicalSize = const Size(1080, 3200);
   tester.view.devicePixelRatio = 2.75;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(MaterialApp(theme: ThemeData.dark(), home: page));
@@ -50,52 +52,90 @@ Future<void> _network(WidgetTester tester, [int ms = 1200]) async {
   await tester.pumpAndSettle();
 }
 
+Finder get _printButton => find.widgetWithText(FilledButton, 'Imprimer');
+
+Future<void> _scrollToPrint(WidgetTester tester, [Finder? f]) =>
+    tester.scrollUntilVisible(f ?? _printButton, 300, scrollable: find.byType(Scrollable).first);
+
+Future<void> _tapPrint(WidgetTester tester) async {
+  await tester.scrollUntilVisible(_printButton, 300, scrollable: find.byType(Scrollable).first);
+  await tester.tap(_printButton);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _confirm(WidgetTester tester) async {
+  await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(FilledButton, 'Imprimer')));
+  await tester.pump();
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
   });
 
-  testWidgets('settings, cutting, the summary and the layer picture', (tester) async {
-    final c = await _connected(FakePrinter());
+  testWidgets('the part is shown in 3D on the plate, and the AMS filaments are offered', (tester) async {
+    final c = await _connected(FakePrinter(ams: true));
     addTearDown(c.dispose);
-    await _open(tester, PrintPage(printer: c, parts: _parts, title: 'Boitier test', slicer: _sliceNow));
+    await _open(tester, PrintPage(printer: c, parts: _parts, title: 'Boitier', slicer: _sliceNow));
 
     expect(find.text('Bambu Lab H2S'), findsOneWidget);
-    expect(find.textContaining('Connectee'), findsOneWidget);
-    // what to print: both parts by default
-    expect(find.text('Socle'), findsOneWidget);
-    expect(find.text('Couvercle'), findsOneWidget);
-    for (final t in ['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'Fine', 'Standard', 'Rapide']) {
+    // the 3D view with a plate under the part
+    final viewer = tester.widget<GearViewer>(find.byType(GearViewer));
+    expect(viewer.plate, isNotNull);
+    expect(find.textContaining('Sur le plateau H2S'), findsOneWidget);
+    expect(find.textContaining('340 x 320'), findsOneWidget);
+
+    // the slots read from the printer: the empty one is not offered, the external spool is
+    expect(find.text('Filament'), findsOneWidget);
+    expect(find.text('PLA'), findsWidgets);
+    expect(find.text('ABS'), findsWidgets);
+    expect(find.text('Bobine externe'), findsOneWidget);
+    expect(find.text('AMS 1  -  1'), findsOneWidget);
+    expect(find.text('AMS 1  -  2'), findsOneWidget);
+    expect(find.text('AMS 1  -  3'), findsNothing); // empty
+    expect(find.text('AMS 1  -  4'), findsOneWidget);
+    // the slot in use is picked: PETG, in the temperature range of the spool
+    expect(viewer.color, const Color(0xFF1976D2));
+    expect(find.textContaining('buse 250'), findsOneWidget);
+    // the colour comes from the spool, so no colour swatches
+    expect(find.byTooltip('Rouge'), findsNothing);
+  });
+
+  testWidgets('touching another slot changes the material, its temperature and the colour', (tester) async {
+    final c = await _connected(FakePrinter(ams: true));
+    addTearDown(c.dispose);
+    await _open(tester, PrintPage(printer: c, parts: _parts, title: 'Boitier', slicer: _sliceNow));
+    await tester.tap(find.text('AMS 1  -  4')); // the ABS
+    await tester.pumpAndSettle();
+    expect(find.textContaining('buse 270'), findsOneWidget);
+    expect(tester.widget<GearViewer>(find.byType(GearViewer)).color, const Color(0xFFD32F2F));
+    await tester.tap(find.text('AMS 1  -  1')); // the PLA, whose spool tops out at 230
+    await tester.pumpAndSettle();
+    expect(find.textContaining('buse 220'), findsOneWidget);
+    expect(tester.widget<GearViewer>(find.byType(GearViewer)).color, const Color(0xFFFFFFFF));
+  });
+
+  testWidgets('without AMS data: a material and a colour to pick', (tester) async {
+    final c = await _connected(FakePrinter());
+    addTearDown(c.dispose);
+    await _open(tester, PrintPage(printer: c, parts: _parts, title: 'Boitier', slicer: _sliceNow));
+    expect(find.textContaining('Lecture de l\'AMS'), findsOneWidget);
+    expect(find.text('Bobine externe'), findsNothing);
+    for (final t in ['PLA', 'PETG', 'ABS', 'ASA', 'TPU']) {
       expect(find.text(t), findsOneWidget, reason: t);
     }
     await tester.tap(find.text('PETG'));
     await tester.pump();
     expect(find.textContaining('buse 250'), findsOneWidget);
-
-    await tester.ensureVisible(find.text('Preparer l\'impression'));
-    await tester.tap(find.text('Preparer l\'impression'));
-    await tester.pumpAndSettle();
-
-    // the summary
-    expect(find.text('couches'), findsOneWidget);
-    expect(find.text('duree'), findsOneWidget);
-    expect(find.textContaining('PETG'), findsWidgets);
-    expect(find.textContaining('Couche '), findsOneWidget);
-    expect(find.byType(LayerView), findsOneWidget);
-    expect(find.byType(Slider), findsOneWidget);
-    expect(find.widgetWithText(FilledButton, 'Imprimer'), findsOneWidget);
-    // the slider moves the layer shown
-    final slider = tester.widget<Slider>(find.byType(Slider));
-    slider.onChanged!(0);
+    await tester.tap(find.byTooltip('Rouge'));
     await tester.pump();
-    expect(find.textContaining('Couche 1 sur'), findsOneWidget);
+    expect(tester.widget<GearViewer>(find.byType(GearViewer)).color, const Color(0xFFD32F2F));
   });
 
-  testWidgets('one part only can be picked, and at least one stays', (tester) async {
+  testWidgets('choosing the parts changes what is on the plate; one part always stays', (tester) async {
     final c = await _connected(FakePrinter());
     addTearDown(c.dispose);
-    SliceSettings? got;
     List<SlicePart>? gotParts;
     await _open(
         tester,
@@ -104,31 +144,27 @@ void main() {
             parts: _parts,
             title: 't',
             slicer: (p, s, f) async {
-              got = s;
               gotParts = p;
               return slice(p, s);
             }));
+    final both = tester.widget<GearViewer>(find.byType(GearViewer)).mesh;
     await tester.tap(find.widgetWithText(FilterChip, 'Couvercle'));
     await tester.pump();
+    final one = tester.widget<GearViewer>(find.byType(GearViewer)).mesh;
+    expect(one.count, lessThan(both.count));
     await tester.tap(find.widgetWithText(FilterChip, 'Socle')); // the last one cannot be removed
     await tester.pump();
-    await tester.ensureVisible(find.text('Preparer l\'impression'));
-    await tester.tap(find.text('Preparer l\'impression'));
-    await tester.pumpAndSettle();
+    expect(tester.widget<GearViewer>(find.byType(GearViewer)).mesh.count, one.count);
+    await _tapPrint(tester);
     expect(gotParts!.map((p) => p.name), ['Socle']);
-    // the plate of the H2S
-    expect(got!.bedX, 340);
-    expect(got!.bedY, 320);
-    expect(got!.filament.id, 'pla');
-    expect(got!.layerHeight, 0.2);
-    expect(got!.walls, 3);
   });
 
-  testWidgets('print: the file goes to the printer, then the print starts', (tester) async {
+  testWidgets('one button: cut, a last go with the filament, the file goes, the print starts on the chosen slot',
+      (tester) async {
     final ftp = FakeFtp();
     await tester.runAsync(ftp.start);
     addTearDown(() => tester.runAsync(ftp.stop));
-    final fake = FakePrinter(start: 'run');
+    final fake = FakePrinter(start: 'run', ams: true);
     final c = await _connected(fake);
     addTearDown(c.dispose);
     await _open(
@@ -139,52 +175,79 @@ void main() {
             title: 'Boitier switch',
             slicer: _sliceNow,
             uploader: FtpsUploader(secure: false, port: ftp.port)));
-    await tester.tap(find.text('PETG'));
-    await tester.ensureVisible(find.text('Preparer l\'impression'));
-    await tester.tap(find.text('Preparer l\'impression'));
+    await tester.tap(find.text('AMS 1  -  2')); // the PETG
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Imprimer'));
-    await tester.tap(find.widgetWithText(FilledButton, 'Imprimer'));
-    await tester.pumpAndSettle();
-    // the checklist before it goes
+    await _tapPrint(tester);
+
+    // the last go: what, with which filament, how long
     expect(find.text('Lancer l\'impression ?'), findsOneWidget);
+    expect(find.textContaining('PETG'), findsWidgets);
+    expect(find.textContaining('ams 1'), findsWidgets);
+    expect(find.textContaining(' couches'), findsOneWidget);
     expect(find.textContaining('premiere couche'), findsOneWidget);
-    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(FilledButton, 'Imprimer')));
-    await tester.pump();
+    await _confirm(tester);
     await _network(tester);
 
-    // the file arrived, with the plate G-code for PETG inside
+    // the file arrived, for PETG, with the colour of the spool in its description
     expect(ftp.storedName, 'linea_boitier_switch.gcode.3mf');
-    final zip = ZipDecoder().decodeBytes(ftp.received.takeBytes());
-    final gcode = String.fromCharCodes(zip.findFile('Metadata/plate_1.gcode')!.content as List<int>);
-    expect(gcode.contains('M109 S250'), isTrue);
-    expect(gcode.contains('G28'), isTrue);
-    // and the printer was told to start it
-    expect(fake.published['device/094000000000000/request'], contains('file:///sdcard/linea_boitier_switch.gcode.3mf'));
-    // the live view
-    expect(find.text('Prepare l\'impression'), findsOneWidget);
-    expect(find.text('Pause'), findsOneWidget);
-    expect(find.text('Arreter'), findsOneWidget);
+    final bytes = ftp.received.takeBytes();
+    final zip = ZipDecoder().decodeBytes(bytes);
+    String text(String n) => utf8.decode(zip.findFile(n)!.content as List<int>);
+    expect(text('Metadata/plate_1.gcode').contains('M109 S250'), isTrue);
+    expect(text('Metadata/slice_info.config'), contains('color="#1976D2"'));
+    expect(text('Metadata/slice_info.config'), contains('tray_info_idx="GFG00"'));
 
-    // the print runs: progress, then pause is sent
+    // the start command carries the slot: AMS 0, slot 1, and the md5 of the file that was sent
+    final cmd = (jsonDecode(fake.published['device/094000000000000/request']!) as Map)['print'] as Map;
+    expect(cmd['command'], 'project_file');
+    expect(cmd['use_ams'], true);
+    expect(cmd['ams_mapping'], [1]);
+    expect(cmd['ams_mapping2'], [
+      {'ams_id': 0, 'slot_id': 1}
+    ]);
+    expect(cmd['md5'], md5.convert(bytes).toString());
+    expect(cmd['url'], 'file:///sdcard/linea_boitier_switch.gcode.3mf');
+
+    // the live view, then the pause
+    expect(find.text('Prepare l\'impression'), findsOneWidget);
     fake.say({
       'print': {'gcode_state': 'RUNNING', 'mc_percent': 12, 'mc_remaining_time': 40, 'layer_num': 5, 'total_layer_num': 50}
     });
     await tester.pumpAndSettle();
     expect(find.text('Imprime'), findsOneWidget);
     expect(find.textContaining('12 %'), findsOneWidget);
-    expect(find.textContaining('reste 40 min'), findsOneWidget);
     await tester.tap(find.text('Pause'));
     await tester.pump();
     expect(fake.published['device/094000000000000/request'], contains('"pause"'));
   });
 
-  testWidgets('an arrived file the printer does not start is explained, with the way to start it',
-      (tester) async {
+  testWidgets('cancelling the last go sends nothing', (tester) async {
     final ftp = FakeFtp();
     await tester.runAsync(ftp.start);
     addTearDown(() => tester.runAsync(ftp.stop));
-    final fake = FakePrinter(start: 'fail');
+    final c = await _connected(FakePrinter(ams: true));
+    addTearDown(c.dispose);
+    await _open(
+        tester,
+        PrintPage(
+            printer: c,
+            parts: _parts,
+            title: 't',
+            slicer: _sliceNow,
+            uploader: FtpsUploader(secure: false, port: ftp.port)));
+    await _tapPrint(tester);
+    await tester.tap(find.text('Annuler'));
+    await tester.pumpAndSettle();
+    expect(ftp.commands, isEmpty);
+    await _scrollToPrint(tester);
+    expect(_printButton, findsOneWidget); // back to the settings
+  });
+
+  testWidgets('a printer that does not start is explained, with the exchanges to show', (tester) async {
+    final ftp = FakeFtp();
+    await tester.runAsync(ftp.start);
+    addTearDown(() => tester.runAsync(ftp.stop));
+    final fake = FakePrinter(start: 'fail', ams: true);
     final c = await _connected(fake);
     addTearDown(c.dispose);
     await _open(
@@ -195,28 +258,29 @@ void main() {
             title: 'Essai',
             slicer: _sliceNow,
             uploader: FtpsUploader(secure: false, port: ftp.port)));
-    await tester.ensureVisible(find.text('Preparer l\'impression'));
-    await tester.tap(find.text('Preparer l\'impression'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Imprimer'));
-    await tester.tap(find.widgetWithText(FilledButton, 'Imprimer'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(FilledButton, 'Imprimer')));
-    await tester.pump();
+    await _tapPrint(tester);
+    await _confirm(tester);
     await _network(tester);
 
     expect(find.text('Fichier envoye, impression non demarree'), findsOneWidget);
-    expect(find.textContaining('file not found'), findsOneWidget);
+    expect(find.textContaining('file not found'), findsWidgets);
+    expect(find.textContaining('Regardez l\'ecran'), findsOneWidget);
     expect(find.textContaining('Fichiers > carte SD'), findsOneWidget);
-    expect(find.textContaining('linea_essai.gcode.3mf'), findsWidgets);
-    expect(find.text('Reessayer'), findsOneWidget);
+    expect(find.text('Reessayer le demarrage'), findsOneWidget);
+    // the technical details: what was sent and what came back
+    await tester.ensureVisible(find.text('Details techniques'));
+    await tester.tap(find.text('Details techniques'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('envoye :'), findsOneWidget);
+    expect(find.textContaining('recu :'), findsOneWidget);
+    expect(find.textContaining('project_file'), findsWidgets);
   });
 
   testWidgets('a refused access code during the transfer is reported', (tester) async {
     final ftp = FakeFtp(refuseLogin: true);
     await tester.runAsync(ftp.start);
     addTearDown(() => tester.runAsync(ftp.stop));
-    final c = await _connected(FakePrinter());
+    final c = await _connected(FakePrinter(ams: true));
     addTearDown(c.dispose);
     await _open(
         tester,
@@ -226,36 +290,42 @@ void main() {
             title: 'Essai',
             slicer: _sliceNow,
             uploader: FtpsUploader(secure: false, port: ftp.port)));
-    await tester.ensureVisible(find.text('Preparer l\'impression'));
-    await tester.tap(find.text('Preparer l\'impression'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Imprimer'));
-    await tester.tap(find.widgetWithText(FilledButton, 'Imprimer'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(FilledButton, 'Imprimer')));
-    await tester.pump();
+    await _tapPrint(tester);
+    await _confirm(tester);
     await _network(tester);
-
     expect(find.text('Envoi impossible'), findsOneWidget);
     expect(find.textContaining('Code d\'acces refuse'), findsOneWidget);
-    // the file can still be shared for Bambu Studio
     expect(find.text('Partager le fichier 3MF'), findsOneWidget);
   });
 
-  testWidgets('without a connected printer the print button waits', (tester) async {
+  testWidgets('without a connected printer the button waits', (tester) async {
     final c = PrinterClient(transport: () => FakePrinter());
     addTearDown(c.dispose);
     await _open(tester, PrintPage(printer: c, parts: _parts, title: 't', slicer: _sliceNow));
     expect(find.text('Aucune imprimante'), findsOneWidget);
-    expect(find.text('Connecter'), findsOneWidget);
-    await tester.ensureVisible(find.text('Preparer l\'impression'));
-    await tester.tap(find.text('Preparer l\'impression'));
-    await tester.pumpAndSettle();
-    final btn = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Imprimante non connectee'));
+    final waiting = find.widgetWithText(FilledButton, 'Imprimante non connectee');
+    await _scrollToPrint(tester, waiting);
+    final btn = tester.widget<FilledButton>(waiting);
     expect(btn.onPressed, isNull);
   });
 
-  testWidgets('a part that does not fit shows why, and the settings stay', (tester) async {
+  testWidgets('a part too big for the plate is said at once, and cannot be sent', (tester) async {
+    final c = await _connected(FakePrinter());
+    addTearDown(c.dispose);
+    await _open(
+        tester,
+        PrintPage(
+            printer: c,
+            parts: [SlicePart('Grand', buildPlateMesh(400, 20, 5, []).tris)],
+            title: 't',
+            slicer: _sliceNow));
+    expect(find.textContaining('Ne tient pas sur le plateau'), findsOneWidget);
+    await _scrollToPrint(tester);
+    final btn = tester.widget<FilledButton>(_printButton);
+    expect(btn.onPressed, isNull);
+  });
+
+  testWidgets('if the cutting fails the reason shows and the settings stay', (tester) async {
     final c = await _connected(FakePrinter());
     addTearDown(c.dispose);
     await _open(
@@ -264,11 +334,10 @@ void main() {
             printer: c,
             parts: _parts,
             title: 't',
-            slicer: (p, s, f) async => throw SliceException('Les pieces ne tiennent pas sur le plateau.')));
-    await tester.ensureVisible(find.text('Preparer l\'impression'));
-    await tester.tap(find.text('Preparer l\'impression'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('ne tiennent pas'), findsOneWidget);
-    expect(find.text('Preparer l\'impression'), findsOneWidget);
+            slicer: (p, s, f) async => throw SliceException('Decoupage impossible pour ce test.')));
+    await _tapPrint(tester);
+    expect(find.textContaining('Decoupage impossible pour ce test'), findsOneWidget);
+    await _scrollToPrint(tester);
+    expect(_printButton, findsOneWidget);
   });
 }

@@ -11,7 +11,10 @@ const _p = BambuPrinter(modelId: 'p1s', ip: '192.168.1.42', serial: '01P00A12345
 
 /// A printer on the network: answers `pushall` with its state, or refuses, or says nothing.
 class FakePrinter implements PrinterTransport {
-  FakePrinter({this.fail, this.silent = false, this.start = 'run'});
+  FakePrinter({this.fail, this.silent = false, this.start = 'run', this.ams = false});
+
+  /// Answers the full state with an AMS holding PLA white, PETG blue, an empty slot and ABS red (the PETG one in use).
+  final bool ams;
 
   /// What it does with a start command: "run" (starts), "fail" (refuses, with a reason) or "ignore" (says nothing).
   final String start;
@@ -62,6 +65,7 @@ class FakePrinter implements PrinterTransport {
               'bed_target_temper': 0,
               'wifi_signal': '-52dBm',
               'subtask_name': '',
+              if (ams) ...amsReport,
             }
           }));
     }
@@ -281,3 +285,49 @@ void modelList() {
     expect(bambuModelById('inconnu').id, bambuModels.first.id);
   });
 }
+
+/// The AMS part of a full report, as the printer sends it.
+final Map<String, dynamic> amsReport = {
+  'ams': {
+    'ams': [
+      {
+        'id': '0',
+        'humidity': '4',
+        'tray': [
+          {
+            'id': '0',
+            'tray_type': 'PLA',
+            'tray_color': 'FFFFFFFF',
+            'tray_sub_brands': 'PLA Basic',
+            'tray_info_idx': 'GFA00',
+            'nozzle_temp_min': '190',
+            'nozzle_temp_max': '230',
+            'remain': 80
+          },
+          {
+            'id': '1',
+            'tray_type': 'PETG',
+            'tray_color': '1976D2FF',
+            'tray_sub_brands': 'PETG HF',
+            'tray_info_idx': 'GFG00',
+            'nozzle_temp_min': '230',
+            'nozzle_temp_max': '260',
+            'remain': 55
+          },
+          {'id': '2'},
+          {
+            'id': '3',
+            'tray_type': 'ABS',
+            'tray_color': 'D32F2FFF',
+            'tray_info_idx': 'GFB00',
+            'nozzle_temp_min': '240',
+            'nozzle_temp_max': '270',
+            'remain': 30
+          },
+        ],
+      }
+    ],
+    'tray_now': '1',
+  },
+  'vt_tray': {'id': '254', 'tray_type': '', 'tray_color': '00000000'},
+};
