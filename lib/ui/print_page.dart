@@ -463,6 +463,15 @@ class _PrintPageState extends State<PrintPage> {
     final loaded = _pc.status.loaded;
     final manualColor = _tray == null || _tray!.colorHex.isEmpty;
     return [
+      if (_pc.connected && _pc.status.sdCard == false)
+        Card(
+          color: c.errorContainer,
+          child: const ListTile(
+            leading: Icon(Icons.sd_card_alert),
+            title: Text('Pas de carte SD dans l\'imprimante'),
+            subtitle: Text('Elle refuse les fichiers envoyes par le reseau : inserez une carte microSD.'),
+          ),
+        ),
       // the part on the plate
       GearViewer(
           mesh: _scene!,
@@ -779,9 +788,10 @@ class _PrintPageState extends State<PrintPage> {
           style: text.titleLarge, textAlign: TextAlign.center),
       const SizedBox(height: 8),
       Text(
-          _outcome == StartOutcome.refused
+          developerModeHint(reason) ??
+              (_outcome == StartOutcome.refused
               ? 'L\'imprimante a refuse de demarrer${reason != null && reason.isNotEmpty ? ' (« $reason »)' : ''}.'
-              : 'L\'imprimante n\'a pas repondu a l\'ordre de demarrage.',
+              : 'L\'imprimante n\'a pas repondu a l\'ordre de demarrage.'),
           textAlign: TextAlign.center),
       if (err != null && err != 0)
         Padding(

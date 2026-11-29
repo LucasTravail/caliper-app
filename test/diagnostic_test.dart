@@ -16,6 +16,8 @@ const _p = BambuPrinter(modelId: 'h2s', ip: '127.0.0.1', serial: '09400000000000
 DiagStep _step(List<DiagStep> s, String title) => s.firstWhere((e) => e.title == title);
 
 void main() {
+  sdCardTests();
+  developerModeTests();
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
@@ -44,10 +46,10 @@ void main() {
     expect(_step(steps, 'Transfert d\'un petit fichier (FTPS)').ok, isTrue);
     final sd = _step(steps, 'Carte SD');
     expect(sd.ok, isTrue);
-    expect(sd.detail, contains('le fichier de test y est'));
+    expect(sd.detail, contains('Le fichier de test y est'));
     expect(sd.detail, contains('linea_old.gcode.3mf'));
     expect(_step(steps, 'Nettoyage').ok, isTrue);
-    expect(ftp.files.containsKey('linea_test.txt'), isFalse);
+    expect(ftp.files.keys.where((k) => k.contains('linea_test')), isEmpty);
     expect(ftp.files.containsKey('linea_old.gcode.3mf'), isTrue); // other files untouched
     final cmd = _step(steps, 'Reponse a une commande');
     expect(cmd.ok, isTrue);
@@ -150,5 +152,63 @@ void main() {
     await tester.tap(find.text('Lancer le diagnostic'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Aucune imprimante enregistree'), findsOneWidget);
+  });
+}
+
+void developerModeTests() {
+  test('"failed" with a signature complaint is a refusal, and says the developer mode is off', () async {
+    final fake = FakePrinter(start: 'verify');
+    final c = PrinterClient(transport: () => fake);
+    addTearDown(c.dispose);
+    await c.connect(_p, 'x');
+    final r = await c.sendStart('{"print":{"command":"project_file"}}', wait: const Duration(seconds: 2));
+    expect(r, StartOutcome.refused);
+    expect(c.lastRefusal, 'mqtt message verify failed');
+    expect(developerModeHint(c.lastRefusal), contains('mode developpeur'));
+    expect(developerModeHint('file not found'), isNull);
+    expect(developerModeHint(null), isNull);
+    expect(developerModeHint('84033543'), isNotNull);
+  });
+
+  test('the diagnostic tells the developer mode is the problem', () async {
+    final ftp = FakeFtp();
+    await ftp.start();
+    addTearDown(ftp.stop);
+    final c = PrinterClient(transport: () => FakePrinter(ams: true, start: 'verify'));
+    addTearDown(c.dispose);
+    final steps = await PrinterDiagnostic(client: c, uploader: FtpsUploader(secure: false, port: ftp.port))
+        .run(_p, 'x', (_) {});
+    final cmd = _step(steps, 'Reponse a une commande');
+    expect(cmd.ok, isFalse);
+    expect(cmd.detail, contains('mode developpeur'));
+    expect(cmd.detail, contains('Reglages > Reseau'));
+  });
+}
+
+void sdCardTests() {
+  test('the SD card state is read from the report', () {
+    expect(const PrinterStatus().sdCard, isNull);
+    expect(const PrinterStatus().merged({'sdcard': false}).sdCard, isFalse);
+    expect(const PrinterStatus().merged({'sdcard': true}).sdCard, isTrue);
+    expect(const PrinterStatus().merged({'sdcard': false}).merged({'mc_percent': 3}).sdCard, isFalse); // kept
+    expect(const PrinterStatus().merged({'sdcard': 'x'}).sdCard, isNull);
+  });
+
+  test('no SD card: the diagnostic says so at once and does not wait on transfers that cannot work', () async {
+    final ftp = FakeFtp();
+    await ftp.start();
+    addTearDown(ftp.stop);
+    final c = PrinterClient(transport: () => FakePrinter(ams: true, sdcard: false, start: 'verify'));
+    addTearDown(c.dispose);
+    final steps = await PrinterDiagnostic(client: c, uploader: FtpsUploader(secure: false, port: ftp.port))
+        .run(_p, 'x', (_) {});
+    final sd = _step(steps, 'Carte SD');
+    expect(sd.ok, isFalse);
+    expect(sd.detail, contains('aucune carte SD'));
+    expect(steps.any((s) => s.title.startsWith('Transfert')), isFalse);
+    expect(ftp.commands, isEmpty); // not even a connection to the file server
+    expect(_step(steps, 'Rapport de l\'imprimante').detail, contains('ABSENTE'));
+    // the command test still runs, and finds the developer mode off
+    expect(_step(steps, 'Reponse a une commande').detail, contains('mode developpeur'));
   });
 }

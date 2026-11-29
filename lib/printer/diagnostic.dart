@@ -24,7 +24,8 @@ class PrinterDiagnostic {
   final PrinterClient client;
   final FtpsUploader _uploader;
 
-  static const _testFile = 'linea_test.txt';
+  /// The names tried for the test file: at the top of the card, in the "cache" folder, and as a text file.
+  static const _testNames = ['linea_test.3mf', 'cache/linea_test.3mf', 'linea_test.txt'];
 
   /// Runs every check, calling [onUpdate] with the steps done so far (the last one running has `ok == null` and "..." as detail).
   Future<List<DiagStep>> run(BambuPrinter p, String code, void Function(List<DiagStep>) onUpdate) async {
@@ -57,6 +58,7 @@ class PrinterDiagnostic {
         'Etat : ${s.stateText}${s.state != null ? ' (${s.state})' : ''}\n'
         'Buse ${s.nozzle?.toStringAsFixed(0) ?? '?'} °C, plateau ${s.bed?.toStringAsFixed(0) ?? '?'} °C, Wi-Fi ${s.wifi ?? '?'}\n'
         '${s.printError != null && s.printError != 0 ? 'Erreur imprimante : 0x${s.printError!.toRadixString(16)}\n' : ''}'
+        'Carte SD : ${s.sdCard == null ? 'non indiquee' : (s.sdCard! ? 'presente' : 'ABSENTE')}\n'
         '${keys.length} champs recus : ${keys.take(40).join(', ')}${keys.length > 40 ? '...' : ''}'));
 
     // 3. the AMS
@@ -74,51 +76,74 @@ class PrinterDiagnostic {
               ].join('\n') +
                 '\nEmplacement en cours : ${s.trayNow ?? '?'}'));
 
-    // 4. the transfer
-    running('Transfert d\'un petit fichier (FTPS)');
+    // no card: no file can be sent, so the transfer and the listing are not even tried
+    final noCard = client.status.sdCard == false;
+    if (noCard) {
+      add(const DiagStep(
+          'Carte SD',
+          false,
+          'L\'imprimante annonce n\'avoir aucune carte SD : elle refuse les fichiers envoyes par le reseau. Inserez une carte microSD dans l\'imprimante, puis relancez.'));
+    }
+
+    // 4. the transfer: where can a file be written? (the printer may only take some names, or only some folders)
+    if (!noCard) running('Transfert d\'un petit fichier (FTPS)');
     final payload = Uint8List.fromList(utf8.encode('Linea Measure - test de transfert\n' * 40));
-    var uploaded = false;
+    final landed = <String>[];
+    final tries = <String>[];
     final t1 = DateTime.now();
-    try {
-      await _uploader.upload(host: p.ip.trim(), password: code, remoteName: _testFile, bytes: payload);
-      uploaded = true;
-      add(DiagStep('Transfert d\'un petit fichier (FTPS)', true,
-          '${payload.length} octets envoyes en ${DateTime.now().difference(t1).inMilliseconds} ms'));
-    } on PrinterException catch (e) {
-      add(DiagStep('Transfert d\'un petit fichier (FTPS)', false, e.message));
-    } catch (e) {
-      add(DiagStep('Transfert d\'un petit fichier (FTPS)', false, '$e'));
+    for (final name in noCard ? const <String>[] : _testNames) {
+      try {
+        await _uploader.upload(host: p.ip.trim(), password: code, remoteName: name, bytes: payload);
+        landed.add(name);
+        tries.add('OK     $name');
+      } on PrinterException catch (e) {
+        tries.add('REFUSE $name : ${e.message}');
+      } catch (e) {
+        tries.add('ERREUR $name : $e');
+      }
+    }
+    if (!noCard) {
+    add(DiagStep('Transfert d\'un petit fichier (FTPS)', landed.isNotEmpty,
+        '${tries.join('\n')}\n${DateTime.now().difference(t1).inMilliseconds} ms'));
     }
 
     // 5. the SD card
+    if (!noCard) {
     running('Carte SD');
     try {
-      final lines = await _uploader.list(host: p.ip.trim(), password: code);
-      final names = [for (final l in lines) l.trim()];
-      final ours = names.where((l) => l.contains('linea_')).toList();
+      final root = await _uploader.list(host: p.ip.trim(), password: code);
+      var cache = <String>[];
+      try {
+        cache = await _uploader.list(host: p.ip.trim(), password: code, path: 'cache');
+      } catch (_) {}
+      String name(String l) => l.trim().split(RegExp(r'\s+')).last;
+      final seen = [...root.map(name), ...cache.map((l) => 'cache/${name(l)}')];
+      final ours = [...root, ...cache].where((l) => l.contains('linea_')).map((l) => l.trim()).toList();
       add(DiagStep(
           'Carte SD',
-          uploaded ? names.any((l) => l.contains(_testFile)) : null,
-          '${lines.length} elements a la racine'
-          '${uploaded ? (names.any((l) => l.contains(_testFile)) ? ' - le fichier de test y est' : ' - le fichier de test n\'y est PAS') : ''}\n'
+          landed.isEmpty ? null : landed.any((n) => seen.contains(n)),
+          'Racine : ${root.length} elements, dossier cache : ${cache.length}\n'
+          '${landed.isEmpty ? '' : (landed.any((n) => seen.contains(n)) ? 'Le fichier de test y est.\n' : 'Le fichier de test n\'est PAS dans la liste.\n')}'
           '${ours.isEmpty ? 'Aucun fichier Linea.' : 'Fichiers Linea :\n${ours.take(10).join('\n')}'}\n'
-          'Contenu : ${names.take(25).map((l) => l.split(RegExp(r'\s+')).last).join(', ')}'));
+          'Contenu : ${seen.take(30).join(', ')}'));
     } on PrinterException catch (e) {
       add(DiagStep('Carte SD', false, e.message));
     } catch (e) {
       add(DiagStep('Carte SD', false, '$e'));
     }
-
-    // 6. clean up
-    if (uploaded) {
-      try {
-        final gone = await _uploader.delete(host: p.ip.trim(), password: code, remoteName: _testFile);
-        add(DiagStep('Nettoyage', gone, gone ? 'Fichier de test supprime.' : 'Le fichier de test n\'a pas pu etre supprime.'));
-      } catch (e) {
-        add(DiagStep('Nettoyage', false, '$e'));
-      }
     }
 
+    // 6. clean up
+    if (landed.isNotEmpty) {
+      var gone = 0;
+      for (final n in landed) {
+        try {
+          if (await _uploader.delete(host: p.ip.trim(), password: code, remoteName: n)) gone++;
+        } catch (_) {}
+      }
+      add(DiagStep('Nettoyage', gone == landed.length,
+          gone == landed.length ? 'Fichiers de test supprimes.' : '$gone fichier(s) sur ${landed.length} supprime(s).'));
+    }
     // 7. does it answer a command: a start request for a file that does not exist, which cannot print anything
     if (client.status.printing) {
       add(const DiagStep('Reponse a une commande', null, 'Impression en cours : ce test est saute.'));
@@ -129,6 +154,11 @@ class PrinterDiagnostic {
       final outcome = await client.sendStart(cmd, wait: const Duration(seconds: 8));
       switch (outcome) {
         case StartOutcome.refused:
+          final hint = developerModeHint(client.lastRefusal);
+          if (hint != null) {
+            add(DiagStep('Reponse a une commande', false, hint));
+            break;
+          }
           add(DiagStep('Reponse a une commande', true,
               'L\'imprimante repond aux commandes (refus normal, le fichier n\'existe pas) : « ${client.lastRefusal ?? ''} ».'));
         case StartOutcome.started:

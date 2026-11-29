@@ -11,7 +11,10 @@ const _p = BambuPrinter(modelId: 'p1s', ip: '192.168.1.42', serial: '01P00A12345
 
 /// A printer on the network: answers `pushall` with its state, or refuses, or says nothing.
 class FakePrinter implements PrinterTransport {
-  FakePrinter({this.fail, this.silent = false, this.start = 'run', this.ams = false});
+  FakePrinter({this.fail, this.silent = false, this.start = 'run', this.ams = false, this.sdcard});
+
+  /// What it says about its SD card (null: nothing).
+  final bool? sdcard;
 
   /// Answers the full state with an AMS holding PLA white, PETG blue, an empty slot and ABS red (the PETG one in use).
   final bool ams;
@@ -49,6 +52,8 @@ class FakePrinter implements PrinterTransport {
     if (printCmd == 'project_file') {
       if (start == 'run') {
         scheduleMicrotask(() => say({'print': {'gcode_state': 'PREPARE', 'command': 'project_file', 'result': 'success'}}));
+      } else if (start == 'verify') {
+        scheduleMicrotask(() => say({'print': {'command': 'project_file', 'result': 'failed', 'reason': 'mqtt message verify failed', 'err_code': 84033543}}));
       } else if (start == 'fail') {
         scheduleMicrotask(() => say({'print': {'command': 'project_file', 'result': 'fail', 'reason': 'file not found'}}));
       }
@@ -66,6 +71,7 @@ class FakePrinter implements PrinterTransport {
               'wifi_signal': '-52dBm',
               'subtask_name': '',
               if (ams) ...amsReport,
+              if (sdcard != null) 'sdcard': sdcard,
             }
           }));
     }

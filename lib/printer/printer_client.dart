@@ -126,6 +126,17 @@ class MqttTransport implements PrinterTransport {
 
 enum PrinterLink { none, connecting, connected, failed }
 
+/// The printer refuses commands that are not signed by Bambu unless the developer mode is on: it answers "mqtt message verify failed".
+/// Returns the words to tell the user, or null for any other reason.
+String? developerModeHint(String? reason) {
+  final r = (reason ?? '').toLowerCase();
+  if (r.contains('verify failed') || r.contains('84033543')) {
+    return 'L\'imprimante refuse les ordres venant d\'une application : le mode developpeur n\'est pas active. '
+        'Sur son ecran : Reglages > Reseau > Mode LAN uniquement > Mode developpeur.';
+  }
+  return null;
+}
+
 /// What happened when a print was asked to start.
 enum StartOutcome { started, refused, silent }
 
@@ -234,6 +245,11 @@ class PrinterClient extends ChangeNotifier {
     final part = PrinterStatus.printPart(raw);
     if (part == null) return;
     reportKeys.addAll(part.keys);
+    // the answer to a command is logged whole: it tells what the printer thinks of it
+    final c0 = part['command'];
+    if (kDebugMode && c0 is String && c0 != 'push_status' && c0 != 'pushall') {
+      debugPrint('[printer] answer: ${jsonEncode(part)}');
+    }
     status = status.merged(part);
     // answers to commands, and errors, are kept to be shown if a print does not start
     final cmd = part['command'];
@@ -245,7 +261,8 @@ class PrinterClient extends ChangeNotifier {
     // the answer to a command: "result": "fail" with a reason, or the state turning to preparing / printing
     final st = _starting;
     if (st != null && !st.isCompleted) {
-      if (part['result'] == 'fail' || part['result'] == 'FAIL') {
+      // the printer says "fail", "failed" or "FAIL" depending on the firmware
+      if ('${part['result']}'.toLowerCase().startsWith('fail')) {
         lastRefusal = '${part['reason'] ?? part['err_code'] ?? ''}'.trim();
         st.complete(StartOutcome.refused);
       } else if (status.state == 'PREPARE' || status.state == 'RUNNING') {

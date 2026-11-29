@@ -156,6 +156,7 @@ class PrinterStatus {
     this.external,
     this.trayNow,
     this.printError,
+    this.sdCard,
   });
 
   /// `IDLE`, `PREPARE`, `RUNNING`, `PAUSE`, `FINISH` or `FAILED`.
@@ -172,6 +173,9 @@ class PrinterStatus {
 
   /// The printer's error code, 0 or null when all is well.
   final int? printError;
+
+  /// Whether the printer says it has an SD card (false: none, files cannot be sent to it); null when it did not say.
+  final bool? sdCard;
 
   /// The slots that hold a filament, plus the external spool if it holds one.
   List<AmsTray> get loaded => [
@@ -276,6 +280,7 @@ class PrinterStatus {
       external: nextExternal,
       trayNow: nextNow,
       printError: report.containsKey('print_error') ? i('print_error') : printError,
+      sdCard: report['sdcard'] is bool ? report['sdcard'] as bool : sdCard,
     );
   }
 

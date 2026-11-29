@@ -69,6 +69,7 @@ Future<void> _confirm(WidgetTester tester) async {
 }
 
 void main() {
+  sdWarning();
   sendOnlyTests();
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -396,5 +397,44 @@ void sendOnlyTests() {
     await tester.scrollUntilVisible(sendOnly, 300, scrollable: find.byType(Scrollable).first);
     final btn = tester.widget<OutlinedButton>(find.ancestor(of: sendOnly, matching: find.byType(OutlinedButton)));
     expect(btn.onPressed, isNull);
+  });
+}
+
+void sdWarning() {
+  testWidgets('a printer without an SD card is flagged on the print page', (tester) async {
+    final c = await _connected(FakePrinter(ams: true, sdcard: false));
+    addTearDown(c.dispose);
+    await _open(tester, PrintPage(printer: c, parts: _parts, title: 't', slicer: _sliceNow));
+    expect(find.text('Pas de carte SD dans l\'imprimante'), findsOneWidget);
+    expect(find.textContaining('microSD'), findsOneWidget);
+  });
+
+  testWidgets('with a card there is no warning', (tester) async {
+    final c = await _connected(FakePrinter(ams: true, sdcard: true));
+    addTearDown(c.dispose);
+    await _open(tester, PrintPage(printer: c, parts: _parts, title: 't', slicer: _sliceNow));
+    expect(find.text('Pas de carte SD dans l\'imprimante'), findsNothing);
+  });
+
+  testWidgets('a start refused for a missing signature says to enable the developer mode', (tester) async {
+    final ftp = FakeFtp();
+    await tester.runAsync(ftp.start);
+    addTearDown(() => tester.runAsync(ftp.stop));
+    final c = await _connected(FakePrinter(ams: true, start: 'verify'));
+    addTearDown(c.dispose);
+    await _open(
+        tester,
+        PrintPage(
+            printer: c,
+            parts: _parts,
+            title: 'Essai',
+            slicer: _sliceNow,
+            uploader: FtpsUploader(secure: false, port: ftp.port)));
+    await _tapPrint(tester);
+    await _confirm(tester);
+    await _network(tester);
+    expect(find.text('Fichier envoye, impression non demarree'), findsOneWidget);
+    expect(find.textContaining('mode developpeur n\'est pas active'), findsOneWidget);
+    expect(find.textContaining('Mode developpeur'), findsOneWidget);
   });
 }

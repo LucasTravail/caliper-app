@@ -249,22 +249,38 @@ class _FtpSession {
     return r;
   }
 
-  /// Opens the passive data connection (the address in the reply is not trusted: the printer's own address is used).
+  /// Opens the passive data connection, as a plain socket (the address in the reply is not trusted: the printer's own is used).
+  ///
+  /// With FTPS the secure handshake of the data connection only starts once the transfer command (STOR, LIST) has been sent and
+  /// answered: starting it earlier waits for ever. So the socket is opened plain, the command goes out, and then [secureData]
+  /// turns it into a secure one.
   Future<Socket> openData() async {
     final r = await cmd('PASV');
     if (r.$1 != 227) throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'preparation'));
     final m = RegExp(r'(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)').firstMatch(r.$2);
     if (m == null) throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'preparation'));
     final port = int.parse(m.group(5)!) * 256 + int.parse(m.group(6)!);
-    try {
-      return secure
-          ? await SecureSocket.connect(host, port, onBadCertificate: (_) => true, timeout: timeout)
-          : await Socket.connect(host, port, timeout: timeout);
-    } on HandshakeException {
-      throw PrinterException(FtpsUploader._sessionReuse);
-    }
+    return Socket.connect(host, port, timeout: timeout);
   }
 
+  /// The secure handshake of the data connection, after the printer has answered the transfer command.
+  Future<Socket> secureData(Socket raw) async {
+    if (!secure) return raw;
+    try {
+      _log('data: TLS handshake');
+      final s = await SecureSocket.secure(raw, host: host, onBadCertificate: (_) => true)
+          .timeout(timeout);
+      _log('data: TLS ok');
+      return s;
+    } on HandshakeException {
+      raw.destroy();
+      throw PrinterException(FtpsUploader._sessionReuse);
+    } on TimeoutException {
+      raw.destroy();
+      throw PrinterException(
+          'L\'imprimante n\'a pas termine la connexion securisee du transfert (delai depasse).');
+    }
+  }
   void close() => control.destroy();
 }
 
@@ -306,13 +322,15 @@ class FtpsUploader {
     void Function(int sent, int total)? onProgress,
   }) =>
       _session(host, user, password, (s) async {
-        final data = await s.openData();
+        final raw = await s.openData();
+        Socket? data;
         try {
           s.control.write('STOR $remoteName\r\n');
           _FtpSession._log('-> STOR $remoteName');
           var r = await s.reader.next(timeout);
           _FtpSession._log('<- ${r.$1} ${r.$2}');
           if (r.$1 != 150 && r.$1 != 125) throw PrinterException(_explain(r.$1, r.$2, 'envoi'));
+          data = await s.secureData(raw);
           const chunk = 16384;
           for (var i = 0; i < bytes.length; i += chunk) {
             final end = i + chunk > bytes.length ? bytes.length : i + chunk;
@@ -328,7 +346,8 @@ class FtpsUploader {
             await s.cmd('QUIT');
           } catch (_) {}
         } finally {
-          data.destroy();
+          data?.destroy();
+          raw.destroy();
         }
       });
 
@@ -340,25 +359,34 @@ class FtpsUploader {
     String user = 'bblp',
   }) =>
       _session(host, user, password, (s) async {
-        final data = await s.openData();
+        final raw = await s.openData();
+        Socket? data;
         try {
           s.control.write(path.isEmpty ? 'LIST\r\n' : 'LIST $path\r\n');
           _FtpSession._log('-> LIST $path');
-          final collected = BytesBuilder();
-          final done = data.listen(collected.add).asFuture<void>();
           var r = await s.reader.next(timeout);
           _FtpSession._log('<- ${r.$1} ${r.$2}');
           if (r.$1 != 150 && r.$1 != 125) throw PrinterException(_explain(r.$1, r.$2, 'liste'));
-          await done.timeout(timeout);
-          r = await s.reader.next(timeout);
-          _FtpSession._log('<- ${r.$1} ${r.$2}');
-          return utf8
-              .decode(collected.takeBytes(), allowMalformed: true)
-              .split(RegExp(r'\r?\n'))
-              .where((l) => l.trim().isNotEmpty)
-              .toList();
-        } finally {
-          data.destroy();
+          data = await s.secureData(raw);
+          final collected = BytesBuilder();
+          final dataDone = data.listen(collected.add, onError: (Object _) {}).asFuture<void>().catchError((Object _) {});
+          // the printer says it is done on the control connection (226); the data connection may or may not be closed by then.
+          // Neither is waited for long: an empty or silent answer means the card does not answer.
+          var controlDone = false;
+          unawaited(s.reader.next(const Duration(seconds: 6)).then((r) {
+            controlDone = true;
+            _FtpSession._log('<- ${r.$1} ${r.$2}');
+          }).catchError((Object _) {}));
+          await Future.any([dataDone, Future<void>.delayed(const Duration(seconds: 6))]);
+          if (!controlDone) await Future<void>.delayed(const Duration(milliseconds: 400));
+          final text = utf8.decode(collected.takeBytes(), allowMalformed: true);
+          _FtpSession._log('listing: ${text.replaceAll('\r', '').replaceAll('\n', ' | ')}');
+          if (text.trim().isEmpty && !controlDone) {
+            throw PrinterException('La carte SD ne repond pas a la liste des fichiers (absente, illisible ou occupee ?).');
+          }
+          return text.split(RegExp(r'\r?\n')).where((l) => l.trim().isNotEmpty).toList();        } finally {
+          data?.destroy();
+          raw.destroy();
         }
       });
 
@@ -381,7 +409,7 @@ class FtpsUploader {
   static String _explain(int code, String text, String doing) {
     if (code == 530) return 'Code d\'acces refuse pendant le transfert : verifiez-le dans « Mon compte ».';
     if (code == 550 || code == 553 || code == 552 || code == 452) {
-      return 'L\'imprimante n\'a pas pu ecrire le fichier : carte SD absente, pleine ou protegee ?';
+      return 'L\'imprimante refuse d\'ecrire le fichier ($code) : carte SD absente, pleine ou protegee, ou mode developpeur non active ?';
     }
     if (code == 522 || code == 425 || code == 421 && text.toLowerCase().contains('ssl')) {
       return _sessionReuse;
