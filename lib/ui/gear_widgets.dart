@@ -343,12 +343,20 @@ class GearViewer extends StatefulWidget {
     this.height = 300,
     this.yaw = 0.6,
     this.pitch = 1.0,
+    this.expand = false,
+    this.fullscreenButton = true,
   });
 
   final GearMesh mesh;
   final double height;
 
-  /// First point of view: turn about the gear's axis, and tilt (0 = looking along the axis, 1.57 = from the side).
+  /// Fill the space given by the parent instead of using [height] (the full screen view).
+  final bool expand;
+
+  /// Show the button that opens the model on the whole screen.
+  final bool fullscreenButton;
+
+  /// First point of view: turn about the vertical axis, and tilt (0 = looking straight down, 1.57 = from the side).
   final double yaw, pitch;
 
   @override
@@ -358,9 +366,11 @@ class GearViewer extends StatefulWidget {
 class _GearViewerState extends State<GearViewer> {
   late double _yaw = widget.yaw, _pitch = widget.pitch;
   double _zoom = 1, _startZoom = 1;
+  Offset _pan = Offset.zero; // in pixels, two fingers
   late Float32List _normals; // per triangle
-  late Float32List _centres; // per triangle (x, y, z)
-  late double _radius; // bounding radius, for the scale
+  late Float32List _centres; // per triangle (x, y, z), relative to the centre of the part
+  late double _radius; // distance from the centre of the part to its farthest point, for the scale
+  double _cx = 0, _cy = 0, _cz = 0; // the centre of the bounding box of the part
 
   @override
   void initState() {
@@ -378,11 +388,25 @@ class _GearViewerState extends State<GearViewer> {
     final v = widget.mesh.tris, n = widget.mesh.count;
     _normals = Float32List(n * 3);
     _centres = Float32List(n * 3);
-    var cz = 0.0, maxR = 1.0;
-    for (var i = 0; i < n; i++) {
-      cz += v[i * 9 + 2];
+    // the middle of the bounding box: a box or a plate is not drawn around the origin like a gear
+    var minX = double.infinity, minY = double.infinity, minZ = double.infinity;
+    var maxX = -double.infinity, maxY = -double.infinity, maxZ = -double.infinity;
+    for (var i = 0; i < n * 3; i++) {
+      final x = v[i * 3].toDouble(), y = v[i * 3 + 1].toDouble(), z = v[i * 3 + 2].toDouble();
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
     }
-    cz = n == 0 ? 0 : cz / n;
+    if (n == 0) {
+      minX = minY = minZ = maxX = maxY = maxZ = 0;
+    }
+    _cx = (minX + maxX) / 2;
+    _cy = (minY + maxY) / 2;
+    _cz = (minZ + maxZ) / 2;
+    var maxR = 1.0;
     for (var i = 0; i < n; i++) {
       final k = i * 9;
       final ux = v[k + 3] - v[k],
@@ -403,77 +427,138 @@ class _GearViewerState extends State<GearViewer> {
       _normals[i * 3] = nx;
       _normals[i * 3 + 1] = ny;
       _normals[i * 3 + 2] = nz;
+      final mid = [_cx, _cy, _cz];
       for (var q = 0; q < 3; q++) {
         _centres[i * 3 + q] =
-            (v[k + q] + v[k + 3 + q] + v[k + 6 + q]) / 3 - (q == 2 ? cz : 0);
+            (v[k + q] + v[k + 3 + q] + v[k + 6 + q]) / 3 - mid[q];
       }
-      maxR = math.max(
-          maxR,
-          math.sqrt(
-              v[k] * v[k] + v[k + 1] * v[k + 1] + math.pow(v[k + 2] - cz, 2)));
+      for (var q = 0; q < 3; q++) {
+        final dx = v[k + q * 3] - _cx, dy = v[k + q * 3 + 1] - _cy, dz = v[k + q * 3 + 2] - _cz;
+        maxR = math.max(maxR, math.sqrt(dx * dx + dy * dy + dz * dz));
+      }
     }
     _radius = maxR;
-    _cz = cz;
   }
 
-  double _cz = 0;
+  void _reset() => setState(() {
+        _yaw = widget.yaw;
+        _pitch = widget.pitch;
+        _zoom = 1;
+        _pan = Offset.zero;
+      });
+
+  void _fullscreen() {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (_) => Scaffold(
+        backgroundColor: const Color(0xFF101418),
+        body: SafeArea(
+          child: Stack(children: [
+            Positioned.fill(
+              child: GearViewer(
+                  mesh: widget.mesh,
+                  expand: true,
+                  fullscreenButton: false,
+                  yaw: _yaw,
+                  pitch: _pitch),
+            ),
+            Positioned(
+              top: 4,
+              right: 4,
+              child: IconButton.filledTonal(
+                tooltip: 'Fermer',
+                icon: const Icon(Icons.fullscreen_exit),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ),
+            const Positioned(
+              left: 0,
+              right: 0,
+              bottom: 12,
+              child: Text(
+                'Un doigt : tourner   -   deux doigts : zoomer et deplacer   -   double toucher : recentrer',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white54, fontSize: 12),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    ));
+  }
 
   @override
   Widget build(BuildContext context) {
+    final view = GestureDetector(
+      onDoubleTap: _reset,
+      onScaleStart: (_) => _startZoom = _zoom,
+      onScaleUpdate: (d) => setState(() {
+        if (d.pointerCount >= 2) {
+          _zoom = (_startZoom * d.scale).clamp(0.3, 14.0);
+          _pan += d.focalPointDelta;
+        } else {
+          _yaw += d.focalPointDelta.dx * 0.01;
+          _pitch = (_pitch - d.focalPointDelta.dy * 0.01).clamp(-1.5, 1.5);
+        }
+      }),
+      child: CustomPaint(
+        painter: _ViewerPainter(widget.mesh, _normals, _centres, _radius, _cx,
+            _cy, _cz, _yaw, _pitch, _zoom, _pan),
+        child: const SizedBox.expand(),
+      ),
+    );
     return Container(
-      height: widget.height,
+      height: widget.expand ? null : widget.height,
       width: double.infinity,
       decoration: BoxDecoration(
           color: const Color(0xFF101418),
-          borderRadius: BorderRadius.circular(12)),
+          borderRadius: BorderRadius.circular(widget.expand ? 0 : 12)),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: GestureDetector(
-          onScaleStart: (_) => _startZoom = _zoom,
-          onScaleUpdate: (d) => setState(() {
-            if (d.pointerCount >= 2) {
-              _zoom = (_startZoom * d.scale).clamp(0.4, 8.0);
-            } else {
-              _yaw += d.focalPointDelta.dx * 0.01;
-              _pitch = (_pitch - d.focalPointDelta.dy * 0.01).clamp(-1.5, 1.5);
-            }
-          }),
-          child: CustomPaint(
-            painter: _ViewerPainter(widget.mesh, _normals, _centres, _radius,
-                _cz, _yaw, _pitch, _zoom),
-            child: const SizedBox.expand(),
-          ),
-        ),
+        borderRadius: BorderRadius.circular(widget.expand ? 0 : 12),
+        child: Stack(children: [
+          Positioned.fill(child: view),
+          if (widget.fullscreenButton)
+            Positioned(
+              top: 4,
+              right: 4,
+              child: IconButton(
+                tooltip: 'Plein ecran',
+                icon: const Icon(Icons.fullscreen, color: Colors.white70),
+                onPressed: _fullscreen,
+              ),
+            ),
+        ]),
       ),
     );
   }
 }
 
 class _ViewerPainter extends CustomPainter {
-  _ViewerPainter(this.mesh, this.normals, this.centres, this.radius, this.cz,
-      this.yaw, this.pitch, this.zoom);
+  _ViewerPainter(this.mesh, this.normals, this.centres, this.radius, this.cx,
+      this.cy, this.cz, this.yaw, this.pitch, this.zoom, this.pan);
 
   final GearMesh mesh;
   final Float32List normals, centres;
-  final double radius, cz, yaw, pitch, zoom;
+  final double radius, cx, cy, cz, yaw, pitch, zoom;
+  final Offset pan;
 
   @override
   void paint(Canvas canvas, Size size) {
     final n = mesh.count;
     if (n == 0) return;
-    // rotation: first about the gear's axis (yaw), then tilt towards the viewer (pitch)
+    // rotation: first about the vertical axis (yaw), then tilt towards the viewer (pitch)
     final cyw = math.cos(yaw),
         syw = math.sin(yaw),
         cp = math.cos(pitch),
         sp = math.sin(pitch);
     (double, double, double) rot(double x, double y, double z) {
       final x1 = x * cyw - y * syw, y1 = x * syw + y * cyw;
-      // screen x, screen y (up), depth (towards the viewer): seen from above and in front, the +Z side (hub) up
+      // screen x, screen y (up), depth (towards the viewer): seen from above and in front, the +Z side up
       return (x1, y1 * cp + z * sp, -y1 * sp + z * cp);
     }
 
     final scale = math.min(size.width, size.height) * 0.46 / radius * zoom;
-    final c = size.center(Offset.zero);
+    final c = size.center(Offset.zero) + pan;
     const light = (-0.35, 0.55, 0.76);
     final order = <int>[];
     final depth = Float32List(n);
@@ -505,7 +590,7 @@ class _ViewerPainter extends CustomPainter {
       for (var q = 0; q < 3; q++) {
         final k = i * 9 + q * 3;
         final (x, y, _) =
-            rot(v[k].toDouble(), v[k + 1].toDouble(), v[k + 2] - cz);
+            rot(v[k] - cx, v[k + 1] - cy, v[k + 2] - cz);
         pos[t * 6 + q * 2] = (c.dx + x * scale);
         pos[t * 6 + q * 2 + 1] = (c.dy - y * scale);
         col[t * 3 + q] = color;
