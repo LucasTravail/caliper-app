@@ -1,0 +1,256 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:caliper_app/printer/bambu.dart';
+import 'package:caliper_app/printer/printer_client.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _p = BambuPrinter(modelId: 'p1s', ip: '192.168.1.42', serial: '01P00A123456789');
+
+/// A printer on the network: answers `pushall` with its state, or refuses, or says nothing.
+class FakePrinter implements PrinterTransport {
+  FakePrinter({this.fail, this.silent = false});
+
+  final String? fail; // connect() throws this message
+  final bool silent;
+  final _reports = StreamController<String>.broadcast();
+  final _closed = StreamController<void>.broadcast();
+  final published = <String, String>{};
+  String? host, serial, code;
+  bool disconnected = false;
+
+  @override
+  Stream<String> get reports => _reports.stream;
+  @override
+  Stream<void> get closed => _closed.stream;
+
+  @override
+  Future<void> connect({required String host, required String serial, required String code}) async {
+    if (fail != null) throw PrinterException(fail!);
+    this.host = host;
+    this.serial = serial;
+    this.code = code;
+  }
+
+  @override
+  void publish(String topic, String message) {
+    published[topic] = message;
+    if (silent) return;
+    if (jsonDecode(message)['pushing']?['command'] == 'pushall') {
+      scheduleMicrotask(() => say({
+            'print': {
+              'gcode_state': 'IDLE',
+              'mc_percent': 0,
+              'nozzle_temper': 24.5,
+              'nozzle_target_temper': 0,
+              'bed_temper': 23.8,
+              'bed_target_temper': 0,
+              'wifi_signal': '-52dBm',
+              'subtask_name': '',
+            }
+          }));
+    }
+  }
+
+  void say(Map<String, dynamic> m) => _reports.add(jsonEncode(m));
+  void drop() => _closed.add(null);
+
+  @override
+  Future<void> disconnect() async => disconnected = true;
+}
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+  });
+
+  group('what is typed', () {
+    test('IP address', () {
+      expect(validIp('192.168.1.42'), isTrue);
+      expect(validIp(' 10.0.0.5 '.trim()), isTrue);
+      expect(validIp('192.168.1'), isFalse);
+      expect(validIp('192.168.1.300'), isFalse);
+      expect(validIp('a.b.c.d'), isFalse);
+      expect(validIp(''), isFalse);
+    });
+
+    test('access code and serial number', () {
+      expect(validAccessCode('12345678'), isTrue);
+      expect(validAccessCode('1234567'), isFalse);
+      expect(validAccessCode('1234 678'), isFalse);
+      expect(validSerial('01P00A123456789'), isTrue);
+      expect(validSerial('01P00A12345678'), isFalse);
+    });
+  });
+
+  group('the messages', () {
+    test('topics follow the serial number', () {
+      expect(reportTopic('ABC'), 'device/ABC/report');
+      expect(requestTopic('ABC'), 'device/ABC/request');
+    });
+
+    test('pushall is the standard request', () {
+      final m = jsonDecode(pushAllMessage()) as Map;
+      expect(m['pushing']['command'], 'pushall');
+    });
+
+    test('a report is merged into the status, keeping what it does not mention', () {
+      var s = const PrinterStatus().merged({
+        'gcode_state': 'RUNNING',
+        'mc_percent': 42,
+        'nozzle_temper': 215.4,
+        'nozzle_target_temper': 220,
+        'bed_temper': 59.9,
+        'bed_target_temper': 60,
+        'mc_remaining_time': 33,
+        'subtask_name': 'boite_socle',
+        'layer_num': 12,
+        'total_layer_num': 80,
+      });
+      expect(s.state, 'RUNNING');
+      expect(s.printing, isTrue);
+      expect(s.stateText, 'Imprime');
+      expect(s.percent, 42);
+      expect(s.nozzle, 215.4);
+      expect(s.job, 'boite_socle');
+      // a later report with only the temperature
+      s = s.merged({'nozzle_temper': 218.0});
+      expect(s.nozzle, 218.0);
+      expect(s.percent, 42);
+      expect(s.job, 'boite_socle');
+      expect(s.totalLayers, 80);
+    });
+
+    test('text values that are numbers, and unknown states, do not break it', () {
+      final s = const PrinterStatus().merged({'mc_percent': '17', 'gcode_state': 'WEIRD'});
+      expect(s.percent, 17);
+      expect(s.stateText, 'WEIRD');
+      expect(const PrinterStatus().stateText, 'En attente');
+    });
+
+    test('only messages with a print part are read', () {
+      expect(PrinterStatus.printPart('{"info":{"x":1}}'), isNull);
+      expect(PrinterStatus.printPart('pas du json'), isNull);
+      expect(PrinterStatus.printPart('{"print":{"mc_percent":3}}'), {'mc_percent': 3});
+    });
+  });
+
+  test('the printer is kept; its access code goes to the secure storage only', () async {
+    expect(await PrinterStore.load(), isNull);
+    await PrinterStore.save(_p, ' Zx9Qw3Lm ');
+    final back = await PrinterStore.load();
+    expect(back!.ip, '192.168.1.42');
+    expect(back.model.label, 'P1S');
+    expect(await PrinterStore.code(), 'Zx9Qw3Lm');
+    final prefs = (await SharedPreferences.getInstance()).getString('bambu_printer')!;
+    expect(prefs.contains('Zx9Qw3Lm'), isFalse);
+    await PrinterStore.clear();
+    expect(await PrinterStore.load(), isNull);
+    expect(await PrinterStore.code(), isNull);
+  });
+
+  group('the connection', () {
+    test('connects, asks for the whole state and shows it', () async {
+      final fake = FakePrinter();
+      final c = PrinterClient(transport: () => fake);
+      addTearDown(c.dispose);
+      final states = <PrinterLink>[];
+      c.addListener(() => states.add(c.link));
+      await c.connect(_p, '12345678');
+      expect(c.connected, isTrue);
+      expect(states.first, PrinterLink.connecting);
+      expect(fake.host, '192.168.1.42');
+      expect(fake.code, '12345678');
+      expect(fake.published.keys, ['device/01P00A123456789/request']);
+      expect(c.status.state, 'IDLE');
+      expect(c.status.nozzle, 24.5);
+      expect(c.status.stateText, 'Au repos');
+      expect(c.error, isNull);
+    });
+
+    test('the status keeps up with what the printer says', () async {
+      final fake = FakePrinter();
+      final c = PrinterClient(transport: () => fake);
+      addTearDown(c.dispose);
+      await c.connect(_p, '12345678');
+      fake.say({'print': {'gcode_state': 'RUNNING', 'mc_percent': 5}});
+      await Future<void>.delayed(Duration.zero);
+      expect(c.status.printing, isTrue);
+      expect(c.status.percent, 5);
+      expect(c.status.nozzle, 24.5); // not mentioned: kept
+    });
+
+    test('a refused code is reported as such', () async {
+      final c = PrinterClient(
+          transport: () => FakePrinter(fail: 'Code d\'acces refuse : verifiez.'));
+      addTearDown(c.dispose);
+      await c.connect(_p, 'xxxxxxxx');
+      expect(c.link, PrinterLink.failed);
+      expect(c.error, contains('Code d\'acces refuse'));
+      expect(c.connected, isFalse);
+    });
+
+    test('a printer that answers nothing points to the serial number', () async {
+      final fake = FakePrinter(silent: true);
+      final c = PrinterClient(
+          transport: () => fake, firstReportTimeout: const Duration(milliseconds: 50));
+      addTearDown(c.dispose);
+      await c.connect(_p, '12345678');
+      expect(c.link, PrinterLink.failed);
+      expect(c.error, contains('numero de serie'));
+      expect(fake.disconnected, isTrue);
+    });
+
+    test('losing the link shows up', () async {
+      final fake = FakePrinter();
+      final c = PrinterClient(transport: () => fake);
+      addTearDown(c.dispose);
+      await c.connect(_p, '12345678');
+      fake.drop();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.link, PrinterLink.failed);
+      expect(c.error, contains('perdue'));
+    });
+
+    test('the whole state is asked again from time to time', () async {
+      final fake = FakePrinter();
+      final c = PrinterClient(
+          transport: () => fake, refresh: const Duration(milliseconds: 30));
+      addTearDown(c.dispose);
+      await c.connect(_p, '12345678');
+      fake.published.clear();
+      await Future<void>.delayed(const Duration(milliseconds: 90));
+      expect(fake.published, isNotEmpty);
+    });
+
+    test('disconnect and forget', () async {
+      final fake = FakePrinter();
+      final c = PrinterClient(transport: () => fake);
+      addTearDown(c.dispose);
+      await PrinterStore.save(_p, '12345678');
+      await c.connect(_p, '12345678');
+      await c.disconnect();
+      expect(c.link, PrinterLink.none);
+      expect(fake.disconnected, isTrue);
+      expect(await PrinterStore.load(), isNotNull); // still saved
+      await c.forget();
+      expect(await PrinterStore.load(), isNull);
+      expect(c.printer, isNull);
+    });
+
+    test('connectSaved connects to the saved printer, and does nothing without one', () async {
+      final fake = FakePrinter();
+      final c = PrinterClient(transport: () => fake);
+      addTearDown(c.dispose);
+      await c.connectSaved();
+      expect(c.link, PrinterLink.none);
+      await PrinterStore.save(_p, '12345678');
+      await c.connectSaved();
+      expect(c.connected, isTrue);
+      expect(fake.code, '12345678');
+    });
+  });
+}

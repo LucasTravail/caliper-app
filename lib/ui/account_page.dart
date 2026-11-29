@@ -1,0 +1,198 @@
+import 'package:flutter/material.dart';
+
+import '../printer/bambu.dart';
+import '../printer/printer_client.dart';
+import 'linea_brand.dart';
+import 'premium.dart';
+import 'printer_wizard.dart';
+import 'tool_icons.dart';
+
+/// "Mon compte": opened from the Linea logo. For now the 3D printer connection and the AI spending.
+class AccountPage extends StatelessWidget {
+  const AccountPage({super.key, required this.printer});
+
+  final PrinterClient printer;
+
+  Future<void> _wizard(BuildContext context, {BambuPrinter? initial}) =>
+      Navigator.of(context).push(MaterialPageRoute<bool>(
+          builder: (_) => PrinterWizard(printer: printer, initial: initial)));
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final c = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Mon compte')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Center(child: LineaLogo(height: 34, model: null)),
+          const SizedBox(height: 20),
+          Text('Imprimante 3D', style: text.titleMedium),
+          const SizedBox(height: 6),
+          ListenableBuilder(
+            listenable: printer,
+            builder: (context, _) => _printerCard(context),
+          ),
+          const SizedBox(height: 20),
+          Text('Intelligence artificielle', style: text.titleMedium),
+          const SizedBox(height: 6),
+          Card(
+            child: ListTile(
+              leading: Icon(Icons.auto_awesome, color: c.primary),
+              title: const Text('Cle et depenses IA'),
+              subtitle: const Text('VIP : combien l\'IA a coute'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const PremiumPage())),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _printerCard(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final c = Theme.of(context).colorScheme;
+    final p = printer.printer;
+    if (p == null) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(children: [
+            ToolIcon(ToolKind.printer, size: 48, color: c.outline),
+            const SizedBox(height: 8),
+            Text('Aucune imprimante connectee', style: text.titleSmall),
+            const SizedBox(height: 4),
+            const Text('Bambu Lab, sur votre Wi-Fi, sans compte.',
+                textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: () => _wizard(context),
+              icon: const Icon(Icons.add_link),
+              label: const Text('Connecter une imprimante Bambu Lab'),
+            ),
+          ]),
+        ),
+      );
+    }
+    final s = printer.status;
+    final (color, label) = switch (printer.link) {
+      PrinterLink.connected => (const Color(0xFF3DDC84), 'Connectee'),
+      PrinterLink.connecting => (const Color(0xFFFFB74D), 'Connexion...'),
+      PrinterLink.failed => (c.error, 'Non connectee'),
+      PrinterLink.none => (c.outline, 'Deconnectee'),
+    };
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              ToolIcon(ToolKind.printer, size: 34, color: c.primary),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Bambu Lab ${p.model.label}', style: text.titleMedium),
+                  Text(p.ip, style: text.bodySmall),
+                ]),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.circle, size: 10, color: color),
+                  const SizedBox(width: 6),
+                  Text(label),
+                ]),
+              ),
+            ]),
+            if (printer.connected) ...[
+              const Divider(height: 24),
+              _line('Etat', s.stateText),
+              if (s.job != null) _line('Travail', s.job!),
+              if (s.nozzle != null)
+                _line('Buse',
+                    '${s.nozzle!.toStringAsFixed(0)} °C${s.nozzleTarget != null && s.nozzleTarget! > 0 ? '  ->  ${s.nozzleTarget!.toStringAsFixed(0)} °C' : ''}'),
+              if (s.bed != null)
+                _line('Plateau',
+                    '${s.bed!.toStringAsFixed(0)} °C${s.bedTarget != null && s.bedTarget! > 0 ? '  ->  ${s.bedTarget!.toStringAsFixed(0)} °C' : ''}'),
+              if (s.printing && s.percent != null) ...[
+                const SizedBox(height: 8),
+                LinearProgressIndicator(value: s.percent! / 100, minHeight: 8),
+                const SizedBox(height: 4),
+                Text(
+                    '${s.percent} %${s.remainingMin != null ? '   -   reste ${s.remainingMin} min' : ''}'
+                    '${s.layer != null && s.totalLayers != null ? '   -   couche ${s.layer}/${s.totalLayers}' : ''}',
+                    style: text.bodySmall),
+              ],
+            ],
+            if (printer.link == PrinterLink.failed && printer.error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(printer.error!, style: TextStyle(color: c.error)),
+              ),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, children: [
+              if (printer.link == PrinterLink.connected)
+                OutlinedButton(
+                    onPressed: printer.disconnect, child: const Text('Deconnecter'))
+              else
+                FilledButton.tonal(
+                  onPressed: printer.link == PrinterLink.connecting
+                      ? null
+                      : () async {
+                          final code = await PrinterStore.code();
+                          if (code == null) {
+                            if (context.mounted) _wizard(context, initial: p);
+                          } else {
+                            printer.connect(p, code);
+                          }
+                        },
+                  child: const Text('Reconnecter'),
+                ),
+              TextButton(
+                  onPressed: () => _wizard(context, initial: p),
+                  child: const Text('Modifier')),
+              TextButton(
+                onPressed: () => _confirmForget(context),
+                child: const Text('Oublier'),
+              ),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmForget(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Oublier cette imprimante ?'),
+        content: const Text('Son adresse et son code d\'acces seront effaces du telephone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Oublier')),
+        ],
+      ),
+    );
+    if (ok == true) await printer.forget();
+  }
+
+  Widget _line(String k, String v) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(children: [
+          Expanded(child: Text(k)),
+          Flexible(
+              child: Text(v,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                  overflow: TextOverflow.ellipsis)),
+        ]),
+      );
+}

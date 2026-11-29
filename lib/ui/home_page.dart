@@ -3,6 +3,8 @@ import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 
 import '../ble/caliper_client.dart';
+import '../printer/printer_client.dart';
+import 'account_page.dart';
 import 'bearing_finder_page.dart';
 import 'box_page.dart';
 import 'catalog_page.dart';
@@ -16,9 +18,12 @@ import 'premium.dart';
 
 /// First screen: the live measurement with zero / unit / beep, and the tools of the app.
 class HomePage extends StatelessWidget {
-  const HomePage({super.key, required this.client});
+  const HomePage({super.key, required this.client, this.printer});
 
   final CaliperClient client;
+
+  /// The 3D printer link, shared with the account page (a private one is made if none is given).
+  final PrinterClient? printer;
 
   String _status(CaliperClient c) {
     switch (c.state) {
@@ -53,12 +58,7 @@ class HomePage extends StatelessWidget {
         return Scaffold(
           appBar: AppBar(
             // the Linea logo: the bars and the name (the model line is left out here: the room is for the buttons)
-            title: const FittedBox(
-              // shrinks by itself when the buttons on the right need the room
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: LineaLogo(height: 28, model: null),
-            ),
+            title: _LogoButton(client: client, printer: printer),
             actions: [const PremiumButton(), ConnectionChip(client: client)],
           ),
           body: SafeArea(
@@ -275,6 +275,66 @@ class _Tool extends StatelessWidget {
                 ),
                 const Icon(Icons.chevron_right),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The Linea logo at the top left: a tap opens "Mon compte". A small green dot says the 3D printer is connected.
+class _LogoButton extends StatefulWidget {
+  const _LogoButton({required this.client, this.printer});
+
+  final CaliperClient client;
+  final PrinterClient? printer;
+
+  @override
+  State<_LogoButton> createState() => _LogoButtonState();
+}
+
+class _LogoButtonState extends State<_LogoButton> {
+  late final PrinterClient _printer = widget.printer ?? PrinterClient();
+
+  @override
+  void dispose() {
+    if (widget.printer == null) _printer.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Semantics(
+        button: true,
+        label: 'Mon compte',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => AccountPage(printer: _printer))),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+            child: ListenableBuilder(
+              listenable: _printer,
+              builder: (context, _) => Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  const FittedBox(
+                    // shrinks by itself when the buttons on the right need the room
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: LineaLogo(height: 28, model: null),
+                  ),
+                  if (_printer.connected)
+                    const Positioned(
+                      right: -2,
+                      top: -2,
+                      child: Icon(Icons.circle, size: 10, color: Color(0xFF3DDC84)),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

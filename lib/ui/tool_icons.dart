@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 /// The things the app can measure or make, each with its own drawn icon.
-enum ToolKind { bearing, gear, plate, spring, seal, belt, box }
+enum ToolKind { bearing, gear, plate, spring, seal, belt, box, printer }
 
 /// A line icon of a [ToolKind], drawn in [color] (so it follows the theme like any icon).
 class ToolIcon extends StatelessWidget {
@@ -107,6 +107,16 @@ class _IconPainter extends CustomPainter {
             math.pi, false, line);
         c.drawArc(Rect.fromCircle(center: p(17.5, 12), radius: 5.2 * u),
             -math.pi / 2, math.pi, false, line);
+      case ToolKind.printer:
+        // a 3D printer: frame, gantry bar, nozzle and the bed with a part on it
+        c.drawRRect(
+            RRect.fromRectAndRadius(
+                Rect.fromLTWH(3.5 * u, 2.5 * u, 17 * u, 18 * u), Radius.circular(2 * u)),
+            line);
+        c.drawLine(p(3.5, 8), p(20.5, 8), line);
+        c.drawRect(Rect.fromLTWH(10.5 * u, 8.6 * u, 3 * u, 2.2 * u), fill);
+        c.drawLine(p(7, 17), p(17, 17), line);
+        c.drawRect(Rect.fromLTWH(9.5 * u, 13.8 * u, 5 * u, 3.2 * u), fill);
       case ToolKind.box:
         // an open box in perspective
         final top = Path()

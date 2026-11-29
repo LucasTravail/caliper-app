@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'ble/caliper_client.dart';
+import 'printer/printer_client.dart';
 import 'ui/home_page.dart';
 import 'ui/linea_brand.dart';
 
@@ -68,9 +69,18 @@ class CaliperApp extends StatefulWidget {
 
 class _CaliperAppState extends State<CaliperApp> {
   final CaliperClient _client = CaliperClient();
+  final PrinterClient _printer = PrinterClient();
+
+  @override
+  void initState() {
+    super.initState();
+    // the printer set up before reconnects by itself, without holding the screen
+    _printer.connectSaved();
+  }
 
   @override
   void dispose() {
+    _printer.dispose();
     _client.dispose();
     super.dispose();
   }
@@ -81,7 +91,7 @@ class _CaliperAppState extends State<CaliperApp> {
       title: 'Caliper',
       debugShowCheckedModeBanner: false,
       theme: _theme(),
-      home: HomePage(client: _client),
+      home: HomePage(client: _client, printer: _printer),
     );
   }
 }
