@@ -37,6 +37,7 @@ SliceSettings _s({int walls = 2, int infill = 15, double lh = 0.2, FilamentProfi
         maxZ: 256);
 
 void main() {
+  nozzleTests();
   test('a solid cube: right number of layers, and the plastic of its volume', () {
     final r = slice([_cube(20, 20, 10)], _s(infill: 100));
     expect(r.layers, 50);
@@ -193,5 +194,47 @@ void main() {
     final solid = _volume(lid);
     expect(_plastic(r), greaterThan(solid * 0.85));
     expect(_plastic(r), lessThan(solid * 1.3));
+  });
+}
+
+void nozzleTests() {
+  test('a 0.8 nozzle: wider lines, thicker layers, and the right amount of plastic', () {
+    const s08 = SliceSettings(nozzle: 0.8, layerHeight: 0.4, walls: 2, infill: 100, bedX: 340, bedY: 320, maxZ: 340);
+    expect(s08.lineWidth, closeTo(0.84, 1e-9));
+    expect(s08.firstLayerHeight, closeTo(0.4, 1e-9));
+    expect(s08.skinThickness, closeTo(1.2, 1e-9));
+    final r = slice([_cube(30, 30, 10)], s08);
+    expect(r.layers, 25); // 10 mm in layers of 0.4
+    expect(_plastic(r), greaterThan(9000 * 0.9));
+    expect(_plastic(r), lessThan(9000 * 1.25));
+    // the lines are as wide as the nozzle wants: the gap between two infill lines of a solid fill is about 0.84 minus the rounding
+    expect(r.gcode, contains('nozzle 0.8'));
+    // a thick line is slower: no extrusion faster than the hotend can melt (14 mm3/s), with a little margin
+    var worst = 0.0;
+    for (final l in r.gcode.split('\n')) {
+      final m = RegExp(r'^G1 X\S+ Y\S+ E\S+ F(\d+)').firstMatch(l);
+      if (m != null) worst = math.max(worst, int.parse(m.group(1)!) / 60);
+    }
+    expect(worst * 0.84 * 0.4, lessThan(14.5), reason: 'fastest line $worst mm/s');
+    // and not absurdly slow either
+    expect(worst, greaterThan(20));
+  });
+
+  test('with a 0.4 nozzle nothing changed: same lines, same speeds as before', () {
+    const s = SliceSettings(nozzle: 0.4, layerHeight: 0.2);
+    expect(s.lineWidth, closeTo(0.42, 1e-9));
+    expect(s.firstLayerHeight, 0.2);
+    expect(s.skinLayers, 4);
+    var worst = 0.0;
+    for (final l in slice([_cube(20, 20, 6)], _s()).gcode.split('\n')) {
+      final m = RegExp(r'^G1 X\S+ Y\S+ E\S+ F(\d+)').firstMatch(l);
+      if (m != null) worst = math.max(worst, int.parse(m.group(1)!) / 60);
+    }
+    expect(worst, closeTo(120, 0.5)); // sparse infill, its usual speed
+  });
+
+  test('the package says which nozzle it was cut for', () {
+    // checked in the printer tests (buildPrintPackage); here only the settings
+    expect(const SliceSettings(nozzle: 0.6).lineWidth, closeTo(0.63, 1e-9));
   });
 }

@@ -108,7 +108,8 @@ class _PrintPageState extends State<PrintPage> {
   String _material = 'pla';
   String _colorHex = 'FFFFFF';
 
-  double _layer = 0.2;
+  /// How fine, as a share of the nozzle diameter: 0.3 fine, 0.4 beautiful, 0.5 standard, 0.7 fast (0.12 / 0.16 / 0.20 / 0.28 mm for a 0.4 nozzle).
+  double _layerFactor = 0.5;
   int _walls = 3, _infill = 15;
 
   // the scene
@@ -160,6 +161,12 @@ class _PrintPageState extends State<PrintPage> {
     if (t.colorHex.isNotEmpty) _colorHex = t.colorHex;
   }
 
+  /// The nozzle on the printer, as it reports it (0.4 when it did not say).
+  double get _nozzle => (_pc.status.nozzleDiameter ?? 0.4).clamp(0.2, 1.0).toDouble();
+
+  /// The layer height for the nozzle: a share of its diameter, to the nearest 0.02 mm.
+  double get _layerHeight => ((_nozzle * _layerFactor) * 50).round() / 50;
+
   List<SlicePart> get _chosen => [for (final i in _picked.toList()..sort()) widget.parts[i]];
 
   /// The parts laid out on the plate, with a slab under them.
@@ -202,7 +209,8 @@ class _PrintPageState extends State<PrintPage> {
   }
 
   SliceSettings get _current => SliceSettings(
-        layerHeight: _layer,
+        layerHeight: _layerHeight,
+        nozzle: _nozzle,
         walls: _walls,
         infill: _infill,
         filament: _profile,
@@ -495,7 +503,7 @@ class _PrintPageState extends State<PrintPage> {
         padding: const EdgeInsets.only(top: 4),
         child: Text(
             _fits
-                ? 'Sur le plateau ${_model.label}  -  ${_model.bedX.round()} x ${_model.bedY.round()} mm, piece centree'
+                ? 'Sur le plateau ${_model.label}  -  ${_model.bedX.round()} x ${_model.bedY.round()} mm, piece centree  -  buse ${_nozzle.toString().replaceAll('.', ',')} mm'
                 : _fitProblem!,
             style: text.bodySmall?.copyWith(color: _fits ? null : c.error)),
       ),
@@ -579,13 +587,17 @@ class _PrintPageState extends State<PrintPage> {
       SegmentedButton<double>(
         showSelectedIcon: false,
         segments: const [
-          ButtonSegment(value: 0.12, label: Text('Fine')),
-          ButtonSegment(value: 0.16, label: Text('Belle')),
-          ButtonSegment(value: 0.2, label: Text('Standard')),
-          ButtonSegment(value: 0.28, label: Text('Rapide')),
+          ButtonSegment(value: 0.3, label: Text('Fine')),
+          ButtonSegment(value: 0.4, label: Text('Belle')),
+          ButtonSegment(value: 0.5, label: Text('Standard')),
+          ButtonSegment(value: 0.7, label: Text('Rapide')),
         ],
-        selected: {_layer},
-        onSelectionChanged: (s) => setState(() => _layer = s.first),
+        selected: {_layerFactor},
+        onSelectionChanged: (s) => setState(() => _layerFactor = s.first),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text('Couches de ${_layerHeight.toStringAsFixed(2).replaceAll('.', ',')} mm', style: text.bodySmall),
       ),
       title('Parois'),
       SegmentedButton<int>(

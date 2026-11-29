@@ -107,7 +107,7 @@ Uint8List buildPrintPackage({
           '<header_item key="X-BBL-Client-Version" value="02.00.00.00"/>'
           '</header><plate>'
           '<metadata key="index" value="1"/>'
-          '<metadata key="nozzle_diameters" value="0.4"/>'
+          '<metadata key="nozzle_diameters" value="${settings.nozzle}"/>'
           '<metadata key="prediction" value="${r.seconds.round()}"/>'
           '<metadata key="weight" value="$grams"/>'
           '<filament id="1" tray_info_idx="${_xml(infoIdx)}" type="${f.label}" color="#$colorHex" used_m="$used" used_g="$grams"/>'
@@ -116,7 +116,7 @@ Uint8List buildPrintPackage({
       'Metadata/project_settings.config',
       utf8.encode(jsonEncode({
         'printer_model': model.label,
-        'nozzle_diameter': ['0.4'],
+        'nozzle_diameter': ['${settings.nozzle}'],
         'filament_type': [f.label],
         'layer_height': settings.layerHeight.toString(),
         'wall_loops': settings.walls.toString(),

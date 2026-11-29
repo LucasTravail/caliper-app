@@ -69,6 +69,7 @@ Future<void> _confirm(WidgetTester tester) async {
 }
 
 void main() {
+  nozzlePageTests();
   startAddressTests();
   sdWarning();
   sendOnlyTests();
@@ -511,5 +512,40 @@ void startAddressTests() {
     expect(p['print_error'], 0x5004002);
     await tester.pumpAndSettle();
     expect(find.textContaining('signale une erreur'), findsNothing);
+  });
+}
+void nozzlePageTests() {
+  testWidgets('the nozzle of the printer sets the line width and the layers, and is shown', (tester) async {
+    final c = await _connected(FakePrinter(ams: true, nozzle: '0.8'));
+    addTearDown(c.dispose);
+    SliceSettings? got;
+    await _open(
+        tester,
+        PrintPage(
+            printer: c,
+            parts: _parts,
+            title: 't',
+            slicer: (p, s, f) async {
+              got = s;
+              return slice(p, s);
+            }));
+    expect(find.textContaining('buse 0,8 mm'), findsOneWidget);
+    expect(find.textContaining('Couches de 0,40 mm'), findsOneWidget); // "standard" is half the nozzle
+    await tester.tap(find.text('Fine'));
+    await tester.pump();
+    expect(find.textContaining('Couches de 0,24 mm'), findsOneWidget);
+    await tester.tap(find.text('Standard'));
+    await _tapPrint(tester);
+    expect(got!.nozzle, 0.8);
+    expect(got!.layerHeight, 0.4);
+    expect(got!.lineWidth, closeTo(0.84, 1e-9));
+  });
+
+  testWidgets('without a nozzle in the report the usual 0.4 is used', (tester) async {
+    final c = await _connected(FakePrinter(ams: true));
+    addTearDown(c.dispose);
+    await _open(tester, PrintPage(printer: c, parts: _parts, title: 't', slicer: _sliceNow));
+    expect(find.textContaining('buse 0,4 mm'), findsOneWidget);
+    expect(find.textContaining('Couches de 0,20 mm'), findsOneWidget);
   });
 }

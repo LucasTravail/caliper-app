@@ -158,6 +158,7 @@ class PrinterStatus {
     this.printError,
     this.sdCard,
     this.subtaskId,
+    this.nozzleDiameter,
   });
 
   /// `IDLE`, `PREPARE`, `RUNNING`, `PAUSE`, `FINISH` or `FAILED`.
@@ -180,6 +181,9 @@ class PrinterStatus {
 
   /// The identifier of the last job (needed to clear an error).
   final String? subtaskId;
+
+  /// The diameter of the nozzle fitted (mm), as the printer reports it (0.4, 0.6, 0.8...).
+  final double? nozzleDiameter;
 
   /// The slots that hold a filament, plus the external spool if it holds one.
   List<AmsTray> get loaded => [
@@ -286,6 +290,7 @@ class PrinterStatus {
       printError: report.containsKey('print_error') ? i('print_error') : printError,
       sdCard: report['sdcard'] is bool ? report['sdcard'] as bool : sdCard,
       subtaskId: s('subtask_id') ?? subtaskId,
+      nozzleDiameter: d('nozzle_diameter') ?? nozzleDiameter,
     );
   }
 

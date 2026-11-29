@@ -242,6 +242,23 @@ class PrinterClient extends ChangeNotifier {
   }
 
   var _logged = 0;
+  String _lastSummary = '';
+
+  /// What the printer is doing, in one line, each time one of the fields that matter changes: the raw reports are long, and cut.
+  void _logStatusChange(Map<String, dynamic> part) {
+    const keys = [
+      'gcode_state', 'stg_cur', 'mc_print_stage', 'print_error', 'gcode_file_prepare_percent', 'subtask_name',
+      'lan_task_id', 'print_type', 'nozzle_diameter', 'mc_percent', 'err', 'fail_reason'
+    ];
+    final sub = <String, dynamic>{for (final k in keys) if (part.containsKey(k)) k: part[k]};
+    final hms = part['hms'];
+    if (hms is List && hms.isNotEmpty) sub['hms'] = hms;
+    if (sub.isEmpty) return;
+    final line = jsonEncode(sub);
+    if (line == _lastSummary) return;
+    _lastSummary = line;
+    debugPrint('[status] $line');
+  }
 
   Completer<Map<String, dynamic>?>? _versionWait;
   List<String> moduleVersions = const [];
@@ -275,6 +292,7 @@ class PrinterClient extends ChangeNotifier {
       debugPrint('[printer] answer: ${jsonEncode(part)}');
     }
     status = status.merged(part);
+    if (kDebugMode) _logStatusChange(part);
     // answers to commands, and errors, are kept to be shown if a print does not start
     final cmd = part['command'];
     final err = part['print_error'];

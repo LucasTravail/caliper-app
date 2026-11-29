@@ -54,6 +54,7 @@ class SliceSettings {
     this.maxZ = 256,
     this.maxNozzle = 300,
     this.name = 'linea',
+    this.nozzle = 0.4,
   });
 
   /// Layer height (mm), number of walls, infill (%).
@@ -63,12 +64,22 @@ class SliceSettings {
   final double bedX, bedY, maxZ, maxNozzle;
   final String name;
 
-  static const double lineWidth = 0.42;
-  static const double filamentDia = 1.75;
-  static const double firstLayer = 0.2;
+  /// The diameter of the nozzle on the printer (mm): it sets the width of the lines and the layer heights that make sense.
+  final double nozzle;
 
-  /// Solid layers under the top and over the bottom: about 0.8 mm of them.
-  int get skinLayers => math.max(3, (0.8 / layerHeight).ceil());
+  static const double filamentDia = 1.75;
+
+  /// Width of a printed line: a little more than the nozzle.
+  double get lineWidth => nozzle * 1.05;
+
+  /// Height of the first layer: half the nozzle (0.2 mm for 0.4).
+  double get firstLayerHeight => nozzle * 0.5;
+
+  /// Thickness of the solid skin under the top and over the bottom: 0.8 mm for a 0.4 nozzle, thicker for a bigger one.
+  double get skinThickness => 0.8 + (nozzle - 0.4).clamp(0.0, 0.6) * 1.0;
+
+  /// Solid layers under the top and over the bottom.
+  int get skinLayers => math.max(3, (skinThickness / layerHeight).ceil());
 }
 
 /// A part to print: its triangles (x, y, z for each of 3 vertices) in its own coordinates.
@@ -391,7 +402,7 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
 
   // ---- layers ----
   final lh = s.layerHeight;
-  final h0 = math.max(SliceSettings.firstLayer, lh);
+  final h0 = math.max(s.firstLayerHeight, lh);
   final nLayers = arr.height <= h0 ? 1 : 1 + ((arr.height - h0) / lh).round();
   final real = nLayers == 1 ? arr.height : (arr.height - h0) / (nLayers - 1);
   final tops = <double>[for (var i = 0; i < nLayers; i++) i == 0 ? (nLayers == 1 ? arr.height : h0) : h0 + i * real];
@@ -497,7 +508,10 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
 
   // ---- toolpaths ----
   final fil = s.filament;
-  const w = SliceSettings.lineWidth;
+  final w = s.lineWidth;
+  // what the hotend can melt: about 14 mm3 per second for PLA, so a thick line goes slower than a thin one
+  const maxFlow = 14.0;
+  double capped(double feed, double h) => math.min(feed, maxFlow / (w * h));
   final skin = s.skinLayers;
   final g = StringBuffer();
   final preview = <LayerPreview>[];
@@ -536,6 +550,7 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
     final d = math.sqrt((x - curX) * (x - curX) + (y - curY) * (y - curY));
     if (d < 1e-6) return;
     final e = eFor(d, h);
+    feed = capped(feed, h);
     g.writeln('G1 X${n3(x)} Y${n3(y)} E${e.toStringAsFixed(4)} F${(feed * 60).round()}');
     seconds += d / feed;
     extruded += e;
@@ -556,7 +571,7 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
 
   // header and start
   g.writeln('; Linea Measure - ${s.name}');
-  g.writeln('; layers ${nLayers}, layer height ${lh}, walls ${s.walls}, infill ${s.infill}%, ${fil.label}');
+  g.writeln('; layers ${nLayers}, layer height ${lh}, walls ${s.walls}, infill ${s.infill}%, ${fil.label}, nozzle ${s.nozzle}');
   g.writeln('M17');
   g.writeln('G90');
   g.writeln('M83');

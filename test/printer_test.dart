@@ -18,7 +18,11 @@ class FakePrinter implements PrinterTransport {
       this.ams = false,
       this.sdcard,
       this.printError,
-      this.acceptUrl});
+      this.acceptUrl,
+      this.nozzle});
+
+  /// The nozzle diameter it reports ("0.4", "0.8"), null: nothing.
+  final String? nozzle;
 
   /// An error the printer holds from a failed job (its code), reported with the full state.
   final int? printError;
@@ -116,6 +120,7 @@ class FakePrinter implements PrinterTransport {
               if (ams) ...amsReport,
               if (sdcard != null) 'sdcard': sdcard,
               if (printError != null) 'print_error': printError,
+              if (nozzle != null) 'nozzle_diameter': nozzle,
               'subtask_id': '42',
             }
           }));

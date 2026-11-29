@@ -97,6 +97,7 @@ SliceResult _sliceCube() {
 }
 
 void main() {
+  nozzlePackageTests();
   amsTests();
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -413,5 +414,26 @@ void amsTests() {
         ]);
       }
     });
+  });
+}
+
+void nozzlePackageTests() {
+  test('the nozzle of the printer is read from its report, text or number, and kept', () {
+    expect(const PrinterStatus().nozzleDiameter, isNull);
+    expect(const PrinterStatus().merged({'nozzle_diameter': '0.8'}).nozzleDiameter, 0.8);
+    expect(const PrinterStatus().merged({'nozzle_diameter': 0.6}).nozzleDiameter, 0.6);
+    expect(const PrinterStatus().merged({'nozzle_diameter': '0.8'}).merged({'mc_percent': 1}).nozzleDiameter, 0.8);
+    expect(const PrinterStatus().merged({'nozzle_diameter': 'x'}).nozzleDiameter, isNull);
+  });
+
+  test('the 3MF declares the nozzle it was cut for', () {
+    const settings = SliceSettings(nozzle: 0.8, layerHeight: 0.4, bedX: 340, bedY: 320, maxZ: 340);
+    final tris = buildPlateMesh(20, 20, 8, []).tris;
+    final r = slice([SlicePart('cube', tris)], settings);
+    final zip = ZipDecoder().decodeBytes(buildPrintPackage(
+        r: r, tris: tris, title: 't', settings: settings, model: bambuModelById('h2s')));
+    String text(String n) => utf8.decode(zip.findFile(n)!.content as List<int>);
+    expect(text('Metadata/slice_info.config'), contains('key="nozzle_diameters" value="0.8"'));
+    expect(text('Metadata/project_settings.config'), contains('"nozzle_diameter":["0.8"]'));
   });
 }
