@@ -33,18 +33,81 @@ class BoardPart {
   }
 }
 
+/// A shape of a drawing the assistant makes of the thing to measure, on a canvas 200 wide and 100 high (y down):
+/// `rect` and `ellipse` fill the box (x1,y1)-(x2,y2) (`round`: rounded corners), `line` goes from (x1,y1) to (x2,y2).
+class DrawnShape {
+  const DrawnShape(this.type, this.x1, this.y1, this.x2, this.y2, {this.round = false, this.fill = false});
+  final String type;
+  final double x1, y1, x2, y2;
+  final bool round, fill;
+}
+
+/// What the assistant draws for one dimension: the object seen from the side that shows it, and the dimension arrow.
+class FigureDrawing {
+  const FigureDrawing(this.shapes, this.dim, this.caption);
+  final List<DrawnShape> shapes;
+
+  /// The arrow of the dimension, (x1,y1) to (x2,y2).
+  final DrawnShape dim;
+  final String caption;
+
+  /// "ellipse 60 5 140 95; ellipse 90 35 110 65 fill; dim 60 50 140 50; cap vu du bout"
+  static FigureDrawing? tryParse(Object? j) {
+    if (j is! String || j.trim().isEmpty) return null;
+    double? n(String v) {
+      final x = double.tryParse(v);
+      return x != null && x.isFinite ? x.clamp(-20, 220).toDouble() : null;
+    }
+
+    final shapes = <DrawnShape>[];
+    DrawnShape? dim;
+    var caption = '';
+    for (final part in j.split(';')) {
+      final w = part.trim().split(RegExp(r'[\s,]+'));
+      final t = w.removeAt(0);
+      if (t == 'cap') {
+        caption = w.join(' ');
+        continue;
+      }
+      if (!const ['rect', 'ellipse', 'line', 'dim'].contains(t) || w.length < 4) continue;
+      final a = [for (final v in w.take(4)) n(v)];
+      if (a.contains(null)) continue;
+      final flags = w.skip(4);
+      final h = DrawnShape(t == 'dim' ? 'line' : t, a[0]!, a[1]!, a[2]!, a[3]!,
+          round: flags.contains('round'), fill: flags.contains('fill'));
+      if (t == 'dim') {
+        dim = h;
+      } else if (shapes.length < 30) {
+        shapes.add(h);
+      }
+    }
+    if (dim == null || shapes.isEmpty) return null;
+    return FigureDrawing(shapes, dim, caption);
+  }
+}
+
 /// What a dimension is, so that a picture of it can be drawn when it cannot be shown on the flat view of the board: the kind of
 /// dimension (`diameter`, `width`, `length`, `height`, `thickness`, `depth`, `distance`), what it is the dimension of (`hole`,
-/// `connector`, `board`, `slot`, `wall`, `box`) and which jaws of the caliper to use (`outer`, `inner`, `depth`).
+/// `connector`, `board`, `slot`, `wall`, `box`) and which jaws of the caliper to use (`outer`, `inner`, `depth`). The assistant can
+/// also make its own [drawing] of the object (a pen seen end-on for its diameter, from the side for its length...).
 class MeasureFigure {
-  const MeasureFigure(this.kind, this.shape, this.jaws);
+  const MeasureFigure(this.kind, this.shape, this.jaws, [this.drawing]);
   final String kind, shape, jaws;
+  final FigureDrawing? drawing;
 
+  /// A map (older saved conversations) or "diameter hole outer | ellipse ...; dim ...; cap ..." as the assistant writes it.
   static MeasureFigure? tryParse(Object? j) {
+    if (j is String) {
+      final bar = j.indexOf('|');
+      final head = (bar < 0 ? j : j.substring(0, bar)).trim().split(RegExp(r'\s+'));
+      if (head.isEmpty || head.first.isEmpty) return null;
+      return MeasureFigure(head.first, head.length > 1 ? head[1] : 'box', head.length > 2 ? head[2] : 'outer',
+          bar < 0 ? null : FigureDrawing.tryParse(j.substring(bar + 1)));
+    }
     if (j is! Map) return null;
     final k = '${j['kind'] ?? ''}', s = '${j['shape'] ?? ''}', w = '${j['jaws'] ?? ''}';
     if (k.isEmpty) return null;
-    return MeasureFigure(k, s.isEmpty ? 'box' : s, w.isEmpty ? 'outer' : w);
+    return MeasureFigure(k, s.isEmpty ? 'box' : s, w.isEmpty ? 'outer' : w, FigureDrawing.tryParse(j['drawing']));
   }
 }
 

@@ -105,6 +105,7 @@ class _BoxPageState extends State<BoxPage> {
     for (final c in _answers.values) {
       c.dispose();
     }
+    _wantListening = false;
     _speech.stop();
     super.dispose();
   }
@@ -250,6 +251,7 @@ class _BoxPageState extends State<BoxPage> {
         userText: text,
         photos: photos,
         client: widget.network,
+        research: widget.network == null,
       );
       _history
         ..add({
@@ -318,17 +320,26 @@ class _BoxPageState extends State<BoxPage> {
 
   // ---- voice and photos ----
 
+  /// The microphone stays open until the user closes it (or sends): when the phone's recogniser stops by itself, after a silence
+  /// for instance, it is started again at once and what was said so far is kept in the field.
+  bool _wantListening = false;
+  String _micBase = '';
+
   Future<void> _toggleListening() async {
     if (_listening) return _stopListening();
     try {
       final ok = await _speech.initialize(
         onStatus: (s) {
-          if ((s == 'done' || s == 'notListening') && mounted) {
-            setState(() => _listening = false);
-          }
+          if ((s == 'done' || s == 'notListening') && _wantListening) _restartListening();
         },
-        onError: (_) {
-          if (mounted) setState(() => _listening = false);
+        onError: (e) {
+          if (!_wantListening) return;
+          if (e.permanent && !_retryable(e.errorMsg)) {
+            _wantListening = false;
+            if (mounted) setState(() => _listening = false);
+          } else {
+            _restartListening();
+          }
         },
       );
       if (!ok) {
@@ -337,21 +348,12 @@ class _BoxPageState extends State<BoxPage> {
         }
         return;
       }
-      final before = _input.text.trim();
+      _wantListening = true;
+      _micBase = _input.text.trim();
       setState(() => _listening = true);
-      await _speech.listen(
-        listenOptions:
-            SpeechListenOptions(partialResults: true, localeId: 'fr_FR'),
-        onResult: (r) {
-          if (!mounted) return;
-          setState(() {
-            _input.text =
-                before.isEmpty ? r.recognizedWords : '$before ${r.recognizedWords}';
-            _input.selection = TextSelection.collapsed(offset: _input.text.length);
-          });
-        },
-      );
+      await _startRecognizer();
     } catch (_) {
+      _wantListening = false;
       if (mounted) {
         setState(() {
           _listening = false;
@@ -361,7 +363,38 @@ class _BoxPageState extends State<BoxPage> {
     }
   }
 
+  // silence and "nothing understood" are not reasons to close the microphone
+  bool _retryable(String m) => m.contains('no_match') || m.contains('timeout');
+
+  bool _restarting = false;
+
+  Future<void> _restartListening() async {
+    if (_restarting || !_wantListening || !mounted) return;
+    _restarting = true;
+    try {
+      _micBase = _input.text.trim();
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      if (_wantListening && mounted) await _startRecognizer();
+    } finally {
+      _restarting = false;
+    }
+  }
+
+  Future<void> _startRecognizer() => _speech.listen(
+        listenFor: const Duration(minutes: 30),
+        pauseFor: const Duration(minutes: 30),
+        listenOptions: SpeechListenOptions(partialResults: true, localeId: 'fr_FR'),
+        onResult: (r) {
+          if (!mounted || !_wantListening) return;
+          setState(() {
+            _input.text = _micBase.isEmpty ? r.recognizedWords : '$_micBase ${r.recognizedWords}';
+            _input.selection = TextSelection.collapsed(offset: _input.text.length);
+          });
+        },
+      );
+
   Future<void> _stopListening() async {
+    _wantListening = false;
     try {
       await _speech.stop();
     } catch (_) {}

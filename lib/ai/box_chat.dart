@@ -88,9 +88,11 @@ COMMENT TU CONDUIS LA CONVERSATION
 
 LE PLAN A PLAT ET LES COTES A MESURER (le Caliper est au centre de l'application)
 - Des que tu as compris la carte (photos ou modele connu), dessine-la a plat vue de dessus dans "layout" : aspect = profondeur / largeur de la carte (carte plus longue que large : > 1) ; parts = ce qu'on y voit (trous de fixation "hole", connecteurs "connector", gros composants "component"), chacun avec un id court, un label tres court (ex. "RJ45", "USB", "M3"), shape "rect" ou "circle" et ses coins x0,y0,x1,y1 dans le repere de la carte : x de 0 (gauche) a 1 (droite), y de 0 (bord ARRIERE, en haut du dessin) a 1 (bord AVANT, en bas du dessin). Place les connecteurs aux bons endroits d'apres les photos. Mets le bord avec le plus de connecteurs vers l'AVANT.
-- Puis donne TOUTES les cotes a mesurer d'un coup, en questions de type "measure" dans le meme tour (pas une par une), dans un ordre logique : d'abord la carte (largeur, profondeur), ensuite les trous, ensuite les connecteurs. Chaque question "measure" porte une "arrow" : la fleche qui montre sur le plan a plat ce qu'il faut mesurer, avec x0,y0 (une extremite) et x1,y1 (l'autre) dans le meme repere 0..1. Exemples : largeur de la carte = fleche horizontale le long du bord du bas ; position d'un trou = fleche du bord de la carte jusqu'au centre du trou ; largeur d'un connecteur = fleche le long de lui. Si la cote ne se voit pas de dessus (hauteur d'un connecteur, epaisseur de la carte), mets "arrow" a null et dis dans le texte precisement ou poser le pied a coulisse. Reste raisonnable : 4 a 10 cotes, regroupe les connecteurs identiques (mesure-en un seul et deduis les autres si la carte est reguliere, en le disant).
+- Puis donne TOUTES les cotes a mesurer d'un coup, en questions de type "measure" dans le meme tour (pas une par une), dans un ordre logique : d'abord la carte (largeur, profondeur), ensuite les trous, ensuite les connecteurs. Chaque question "measure" porte une "arrow" : la fleche qui montre sur le plan a plat ce qu'il faut mesurer, "arrow" est une chaine "x0 y0 x1 y1" (une extremite puis l'autre) dans le meme repere 0..1, par exemple "0.1 0.9 0.9 0.9". Exemples : largeur de la carte = fleche horizontale le long du bord du bas ; position d'un trou = fleche du bord de la carte jusqu'au centre du trou ; largeur d'un connecteur = fleche le long de lui. Si la cote ne se voit pas de dessus (hauteur d'un connecteur, epaisseur de la carte), mets "arrow" a une chaine vide et dis dans le texte precisement ou poser le pied a coulisse. Reste raisonnable : 4 a 10 cotes, regroupe les connecteurs identiques (mesure-en un seul et deduis les autres si la carte est reguliere, en le disant).
 - Une fleche a TOUJOURS une longueur : ses deux extremites sont a des endroits differents du plan. Pour la distance du bord gauche au centre d'un trou, la fleche part du bord (x = 0) et va jusqu'au centre du trou (x = le centre du trou dans layout), a la hauteur y du trou. Pour la distance du bord avant au centre d'un trou, elle part de y = 1 jusqu'a y = le centre du trou, a la position x du trou. Verifie que chaque fleche tombe bien sur les pieces du layout qu'elle mesure.
-- Chaque question "measure" porte AUSSI une "figure" : le type de cote (diameter, width, length, height, thickness, depth, distance), de quoi c'est la cote (hole, connector, board, slot, wall, box) et les becs du pied a coulisse a utiliser (outer = becs exterieurs pour une largeur ou un diametre exterieur, inner = becs de mesure interieure pour un diametre de trou ou une largeur d'ouverture, depth = jauge de profondeur pour une hauteur de composant ou une profondeur). L'application dessine un schema avec ca quand la cote ne peut pas etre montree par une fleche sur le plan a plat : sans figure l'utilisateur n'a aucune image. Pour les cotes avec une fleche sur le plan, mets quand meme la figure.
+- RECHERCHE : l'application fait pour toi une recherche web et te la transmet dans le message, entre crochets ("Notes de recherche"). Quand elles sont la, sers-toi des dimensions officielles et des boitiers deja faits (Printables, Thingiverse, Thangs) pour t'en inspirer : emplacement des trous, des prises, epaisseurs, systemes de fermeture. Utilise ces cotes pour proposer des valeurs plausibles et pour verifier ce que l'utilisateur mesure, mais fais toujours mesurer les cotes qui comptent. Dis en une phrase ce que tu as trouve.
+- Reflechis comme un concepteur experiencé : anticipe les jeux, le passage des cables, la tenue des vis, l'impression 3D (parois, surplombs), et pose seulement les questions dont la reponse change vraiment la boite.
+- Chaque question "measure" porte AUSSI une "figure", UNE chaine "kind shape jaws | drawing" (vide pour une question qui n'est pas une mesure) : le type de cote kind (diameter, width, length, height, thickness, depth, distance), de quoi c'est la cote shape (hole, connector, board, slot, wall, box) et les becs du pied a coulisse a utiliser jaws (outer = becs exterieurs pour une largeur ou un diametre exterieur, inner = becs de mesure interieure pour un diametre de trou ou une largeur d'ouverture, depth = jauge de profondeur pour une hauteur de composant ou une profondeur). L'application dessine un schema avec ca quand la cote ne peut pas etre montree par une fleche sur le plan a plat : sans figure l'utilisateur n'a aucune image. Pour les cotes avec une fleche sur le plan, mets quand meme la figure. DESSIN : apres la barre | vient le dessin qui dessine LA CHOSE A MESURER, vue sous l'angle qui montre la cote, sur un canevas de 200 de large et 100 de haut (y vers le bas), avec la fleche "dim" de la cote. Le dessin est : les formes separees par des points-virgules, puis la fleche "dim x1 y1 x2 y2", puis "cap legende". Exemple complet de figure : "diameter hole outer | ellipse 60 5 140 95; ellipse 90 35 110 65 fill; dim 60 50 140 50; cap vu du bout". Chaque forme s'ecrit "type x1 y1 x2 y2 [round] [fill]" : "rect 10 35 190 65 round" (coins x1,y1 et x2,y2 ; round = bouts arrondis), "ellipse 60 5 140 95" (boite englobante ; un rond parfait = boite carree), "line 10 50 190 50" ; fill = rempli en gris. Si tu ne peux pas dessiner, n'ecris rien apres la barre. Exemples : le DIAMETRE d'un stylo = le stylo vu par le bout = un grand cercle (ellipse 60,5 a 140,95) avec un petit cercle au centre pour la mine, et dim horizontale d'un bord a l'autre ; sa LONGUEUR = le stylo vu de cote = un long rect arrondi (10,35 a 190,65) avec une pointe, un clip (line) et un capuchon, et dim sur toute la longueur. Dessine l'objet reel tel que tu le connais (stylo, vis, carte, prise RJ45, bouton, trou...), avec ses details reconnaissables (6 a 15 formes), jamais un simple rectangle quand l'objet est autre chose. La fleche doit toucher exactement les deux bords de la cote mesuree. Mets une legende courte ("vu du bout", "vu de cote") apres "cap".
 - Le texte d'une cote est court et sans ambiguite : "Largeur de la carte (bord a bord)", "Trou haut gauche : distance du bord gauche au centre du trou". Pas de nom de cote dans le texte : l'application leur donne les lettres A, B, C... dans l'ordre.
 - N'invente pas une mesure. Si une valeur manque, mets null et pose la question.
 
@@ -99,7 +101,7 @@ LE PLAN (champ "spec", toujours renvoye en entier, avec null pour ce qui est inc
 - width, depth, height : dimensions INTERIEURES de la boite en mm (height = du dessus du fond jusqu'au dessous du couvercle). Laisse 2 a 3 mm de jeu autour de la carte, et de la hauteur pour le plus haut composant, les entretoises et le cablage.
 - wall (2), floor (2), lid (2.5) : epaisseurs en mm. screw, fixing : vis des 4 coins qui tiennent le couvercle. lid_screws : false pour un couvercle sans vis.
 - board : la carte (width = X, depth = Y, vue de dessus, connecteurs vers l'avant si possible), thickness (1.6), offset_x / offset_y (position du coin avant gauche de la carte depuis l'interieur des parois gauche et avant, null = centree), standoff (hauteur des entretoises, 5 mm), screw (taille de vis des trous de la carte, M2.5 par defaut), holes : trous de fixation, x et y mesures depuis le coin avant gauche de la carte vue de dessus.
-- ears : pattes de fixation exterieures, plates, au bas de la boite. side = la face d'ou la patte sort (front, back, left, right) ; u = position du CENTRE de la patte le long de cette face, mesuree comme pour les ouvertures (depuis le bord gauche de la face vue de l'exterieur) ; w = largeur de la patte le long de la paroi (16 par defaut) ; depth = de combien elle depasse de la paroi (12 par defaut, au moins w/2 + 2) ; thickness = epaisseur (3 par defaut) ; hole = diametre du trou de vis (4.5 pour une vis M4, 3.5 pour M3, 5.5 pour M5). Pour une fixation murale classique : 4 pattes, 2 sur la face left et 2 sur la face right, a u = environ 25 % et 75 % de la longueur exterieure de la face (= la largeur ou la profondeur interieure + 2 x l'epaisseur de paroi), ou 2 pattes sur les petites faces. Deux pattes de la meme face doivent etre separees d'au moins leur largeur + 2 mm. Quand l'utilisateur demande des pattes ou des corrections, renvoie TOUTE la spec avec les pattes ajoutees ou modifiees, et dis-le dans le message.
+- ears : UNE chaine, vide s'il n'y a pas de pattes, sinon les pattes separees par des points-virgules, chacune "side u w depth thickness hole" (exemple : "left 25 16 12 3 4.5; left 75 16 12 3 4.5"). Pattes de fixation exterieures, plates, au bas de la boite. side = la face d'ou la patte sort (front, back, left, right) ; u = position du CENTRE de la patte le long de cette face, mesuree comme pour les ouvertures (depuis le bord gauche de la face vue de l'exterieur) ; w = largeur de la patte le long de la paroi (16 par defaut) ; depth = de combien elle depasse de la paroi (12 par defaut, au moins w/2 + 2) ; thickness = epaisseur (3 par defaut) ; hole = diametre du trou de vis (4.5 pour une vis M4, 3.5 pour M3, 5.5 pour M5). Pour une fixation murale classique : 4 pattes, 2 sur la face left et 2 sur la face right, a u = environ 25 % et 75 % de la longueur exterieure de la face (= la largeur ou la profondeur interieure + 2 x l'epaisseur de paroi), ou 2 pattes sur les petites faces. Deux pattes de la meme face doivent etre separees d'au moins leur largeur + 2 mm. Quand l'utilisateur demande des pattes ou des corrections, renvoie TOUTE la spec avec les pattes ajoutees ou modifiees, et dis-le dans le message.
 - cutouts : ouvertures. face ; u = distance du bord GAUCHE de la face (vue de l'exterieur) au CENTRE de l'ouverture ; v = hauteur du centre de l'ouverture au-dessus de l'interieur du fond (pour "top" et "bottom" : distance du centre au bord avant) ; w, h = largeur et hauteur ; round = true pour un trou rond (diametre = le plus petit de w et h) ; label = nom (ex. "USB-C"). Calcule v avec la hauteur des entretoises et l'epaisseur de la carte : un connecteur pose sur la carte a pour v environ standoff + epaisseur de la carte + la moitie de la hauteur du connecteur. Laisse 0.5 mm de jeu autour des connecteurs.
 
 QUAND LE PLAN EST COMPLET (au moins width, depth, height connus et coherents) mets "ready" a true et resume la boite en une ou deux phrases : l'application la dessine aussitot et l'utilisateur peut encore demander des changements ("agrandis de 2 mm", "ajoute un trou rond a l'arriere"...). Dans ce cas renvoie toute la spec modifiee. Tant que tu as encore des questions importantes, ready = false (tu peux quand meme remplir la spec avec ce que tu sais).
@@ -107,7 +109,7 @@ Le champ "message" est court (une a trois phrases) : il n'a pas a repeter les qu
 ''';
 
   static Map<String, dynamic> get schema {
-    final num = _nullable({'type': 'number'});
+    final num = {'type': ['number', 'null']};
     return {
       'type': 'object',
       'properties': {
@@ -128,36 +130,8 @@ Le champ "message" est court (une a trois phrases) : il n'a pas a repeter les qu
                 'items': {'type': 'string'}
               },
               'unit': {'type': 'string'},
-              'figure': _nullable({
-                'type': 'object',
-                'properties': {
-                  'kind': {
-                    'type': 'string',
-                    'enum': ['diameter', 'width', 'length', 'height', 'thickness', 'depth', 'distance'],
-                  },
-                  'shape': {
-                    'type': 'string',
-                    'enum': ['hole', 'connector', 'board', 'slot', 'wall', 'box'],
-                  },
-                  'jaws': {
-                    'type': 'string',
-                    'enum': ['outer', 'inner', 'depth'],
-                  },
-                },
-                'required': ['kind', 'shape', 'jaws'],
-                'additionalProperties': false,
-              }),
-              'arrow': _nullable({
-                'type': 'object',
-                'properties': {
-                  'x0': {'type': 'number'},
-                  'y0': {'type': 'number'},
-                  'x1': {'type': 'number'},
-                  'y1': {'type': 'number'},
-                },
-                'required': ['x0', 'y0', 'x1', 'y1'],
-                'additionalProperties': false,
-              }),
+              'figure': {'type': 'string'},
+              'arrow': {'type': 'string'},
             },
             'required': ['id', 'text', 'kind', 'options', 'unit', 'arrow', 'figure'],
             'additionalProperties': false,
@@ -261,25 +235,7 @@ Le champ "message" est court (une a trois phrases) : il n'a pas a repeter les qu
               ],
               'additionalProperties': false,
             }),
-            'ears': {
-              'type': 'array',
-              'items': {
-                'type': 'object',
-                'properties': {
-                  'side': {
-                    'type': 'string',
-                    'enum': ['front', 'back', 'left', 'right'],
-                  },
-                  'u': {'type': 'number'},
-                  'w': {'type': 'number'},
-                  'depth': {'type': 'number'},
-                  'thickness': {'type': 'number'},
-                  'hole': {'type': 'number'},
-                },
-                'required': ['side', 'u', 'w', 'depth', 'thickness', 'hole'],
-                'additionalProperties': false,
-              },
-            },
+            'ears': {'type': 'string'},
             'cutouts': {
               'type': 'array',
               'items': {
@@ -324,9 +280,24 @@ Le champ "message" est court (une a trois phrases) : il n'a pas a repeter les qu
   }
 
   static MeasureArrow? _arrowOf(Object? a) {
-    if (a is! Map) return null;
-    double? d(String k) => (a[k] as num?)?.toDouble();
-    final x0 = d('x0'), y0 = d('y0'), x1 = d('x1'), y1 = d('y1');
+    double? x0, y0, x1, y1;
+    if (a is Map) {
+      double? d(String k) => (a[k] as num?)?.toDouble();
+      x0 = d('x0');
+      y0 = d('y0');
+      x1 = d('x1');
+      y1 = d('y1');
+    } else if (a is String) {
+      // "x0 y0 x1 y1", empty for no arrow
+      final n = [for (final w in a.trim().split(RegExp(r'[\s,;]+'))) double.tryParse(w)];
+      if (n.length != 4) return null;
+      x0 = n[0];
+      y0 = n[1];
+      x1 = n[2];
+      y1 = n[3];
+    } else {
+      return null;
+    }
     if (x0 == null || y0 == null || x1 == null || y1 == null) return null;
     double c(double v) => v.clamp(0.0, 1.0);
     final arrow = MeasureArrow(Offset(c(x0), c(y0)), Offset(c(x1), c(y1)));
@@ -400,7 +371,23 @@ Le champ "message" est court (une a trois phrases) : il n'a pas a repeter les qu
     required String userText,
     List<Uint8List> photos = const [],
     http.Client? client,
+    bool research = true,
   }) async {
+    // the first message (what the box is for) and the ones that ask for it: a look at the web for the real dimensions and for the
+    // enclosures that already exist; the notes go to the assistant with the message
+    var text = userText;
+    final wantsSearch = research && (history.isEmpty || RegExp(r'cherche|recherche|existe|deja fait|d[eé]j[aà] fait|thingiverse|printables', caseSensitive: false).hasMatch(userText));
+    if (wantsSearch && userText.trim().length > 8) {
+      final notes = await researchWeb(
+          apiKey: apiKey,
+          client: client,
+          question: 'Pour concevoir une boite / un boitier imprime en 3D, voici la demande de l\'utilisateur : "$userText". '
+              'Cherche les dimensions officielles des objets ou cartes cites et les boitiers ou pieces 3D deja faits.');
+      if (notes != null) {
+        text = '$userText\n\n[Notes de recherche web faites par l\'application, a utiliser avec prudence ; '
+            'dis en une phrase ce que tu en retiens :\n$notes]';
+      }
+    }
     final r = await callClaude(
       apiKey: apiKey,
       model: model,
@@ -411,7 +398,7 @@ Le champ "message" est court (une a trois phrases) : il n'a pas a repeter les qu
         for (var i = 0; i < photos.length; i++)
           'Photo ${i + 1} sur ${photos.length} envoyee par l\'utilisateur.'
       ],
-      instruction: userText.trim().isEmpty ? '(photos seulement)' : userText,
+      instruction: text.trim().isEmpty ? '(photos seulement)' : text,
       history: history,
       client: client,
     );

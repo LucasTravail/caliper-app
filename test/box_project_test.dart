@@ -121,6 +121,7 @@ Future<void> _open(WidgetTester tester, Widget page) async {
 void main() {
   growingField();
   figureAndResetTests();
+  compactFormatTests();
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({'anthropic_api_key': 'sk-ant-test'});
@@ -355,5 +356,19 @@ void figureAndResetTests() {
     await tester.pumpAndSettle();
     expect(find.text('Mesurer les 3 cotes avec le Caliper'), findsNothing);
     expect(find.text('Une boite pour un ESP32 DevKit'), findsOneWidget);
+  });
+}
+
+void compactFormatTests() {
+  test('the figure, its drawing and the arrow can be written as short strings', () {
+    final f = MeasureFigure.tryParse('diameter hole inner | ellipse 60 5 140 95; ellipse 90 35 110 65 fill; dim 60 50 140 50; cap vu du bout')!;
+    expect((f.kind, f.shape, f.jaws), ('diameter', 'hole', 'inner'));
+    expect(f.drawing!.shapes.length, 2);
+    expect(f.drawing!.shapes.last.fill, isTrue);
+    expect(f.drawing!.dim.x2, 140);
+    expect(f.drawing!.caption, 'vu du bout');
+    expect(MeasureFigure.tryParse(''), isNull);
+    expect(MeasureFigure.tryParse('height connector depth')!.drawing, isNull);
+    expect(FigureDrawing.tryParse('rect 1 2 3 4'), isNull); // no arrow: no drawing
   });
 }

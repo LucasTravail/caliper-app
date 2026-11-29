@@ -151,6 +151,53 @@ Future<AiReply> callClaude({
   }
 }
 
+/// A short research on the web (the API's search tool): returns the notes, or null if it fails. It is a call of its own because the
+/// search tool cannot be combined with the large strict JSON schema of the box assistant.
+Future<String?> researchWeb({
+  required String apiKey,
+  required String question,
+  http.Client? client,
+}) async {
+  final c = client ?? http.Client();
+  try {
+    final res = await c
+        .post(
+          Uri.parse('https://api.anthropic.com/v1/messages'),
+          headers: {
+            'x-api-key': apiKey,
+            'anthropic-version': '2023-06-01',
+            'content-type': 'application/json',
+          },
+          body: jsonEncode({
+            'model': AiModel.fast.id,
+            'max_tokens': 4000,
+            'system': 'Tu es un assistant de conception 3D. Tu cherches sur le web des informations techniques fiables et tu les '
+                'resumes en francais, en notes courtes (15 lignes maximum) : dimensions officielles (en mm) des objets cites, '
+                'trous de fixation, connecteurs, et boitiers ou pieces 3D deja faits (Printables, Thingiverse, Thangs) avec ce qui '
+                'les caracterise. Pas de bavardage : seulement ce qui aide a concevoir.',
+            'tools': [
+              {'type': 'web_search_20250305', 'name': 'web_search', 'max_uses': 3},
+            ],
+            'messages': [
+              {'role': 'user', 'content': question},
+            ],
+          }),
+        )
+        .timeout(const Duration(seconds: 90));
+    if (res.statusCode != 200) return null;
+    final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    final text = [
+      for (final b in (data['content'] as List))
+        if ((b as Map)['type'] == 'text') b['text'] as String,
+    ].join('\n').trim();
+    return text.isEmpty ? null : text;
+  } catch (_) {
+    return null;
+  } finally {
+    if (client == null) c.close();
+  }
+}
+
 /// Turns an HTTP answer of the Messages API into an [AiReply], or throws a [PlateVisionException] with a message for the user.
 AiReply parseReply(int status, String body) {
   if (status == 401)

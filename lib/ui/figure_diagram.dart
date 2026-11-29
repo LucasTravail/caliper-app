@@ -148,9 +148,42 @@ class _FigurePainter extends CustomPainter {
     c.drawLine(ctr - Offset(0, s), ctr + Offset(0, s), p);
   }
 
+  /// The assistant's own drawing of the object, on its 200 x 100 canvas, scaled to fit, with the arrow of the dimension.
+  void _paintDrawing(Canvas c, Size s, FigureDrawing d) {
+    final k = math.min((s.width - 24) / 200, (s.height - 34) / 100);
+    final origin = Offset((s.width - 200 * k) / 2, (s.height - 100 * k) / 2 - 8);
+    Offset p(double x, double y) => origin + Offset(x * k, y * k);
+    Rect box(DrawnShape h) => Rect.fromPoints(p(h.x1, h.y1), p(h.x2, h.y2));
+    final line = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round;
+    for (final h in d.shapes) {
+      switch (h.type) {
+        case 'line':
+          c.drawLine(p(h.x1, h.y1), p(h.x2, h.y2), line);
+        case 'ellipse':
+          final r = box(h);
+          c.drawOval(r, Paint()..color = h.fill ? const Color(0xFF8A929C) : const Color(0xFF2A3038));
+          c.drawOval(r, line);
+        default:
+          final r = box(h);
+          final rr = RRect.fromRectAndRadius(r, Radius.circular(h.round ? math.min(r.width, r.height) / 2 : 3));
+          c.drawRRect(rr, Paint()..color = h.fill ? const Color(0xFF8A929C) : const Color(0xFF2A3038));
+          c.drawRRect(rr, line);
+      }
+    }
+    _dim(c, p(d.dim.x1, d.dim.y1), p(d.dim.x2, d.dim.y2));
+    if (d.caption.isNotEmpty) _label(c, d.caption, Offset(s.width / 2, s.height - 12));
+  }
+
   @override
   void paint(Canvas c, Size s) {
     final cx = s.width / 2, cy = s.height / 2;
+    final d = f?.drawing;
+    if (d != null) return _paintDrawing(c, s, d);
     switch (FigureDiagram.drawingOf(f)) {
       case 'hole':
         // a corner of the board seen from above, with the hole to measure

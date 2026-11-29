@@ -31,6 +31,7 @@ const _plain = BoxSpec(width: 60, depth: 40, height: 25, lidScrews: false);
 
 void main() {
   earTests();
+  earStringTests();
   boardAndPosts();
   test('a plain box has the volume of its floor and four walls', () {
     final p = buildBox(_plain);
@@ -242,5 +243,18 @@ void earTests() {
     expect(back.toJson(), s.toJson());
     // a box saved before the tabs existed has none
     expect(BoxSpec.fromJson({'width': 60, 'depth': 40, 'height': 25}).ears, isEmpty);
+  });
+}
+
+void earStringTests() {
+  test('the ears can be written as a string by the assistant', () {
+    final s = BoxSpec.fromJson({
+      'width': 60, 'depth': 40, 'height': 20, 'cutouts': [],
+      'ears': 'left 10 16 12 3 4.5; right 30 16 12 3 4.5; nonsense 1',
+    });
+    expect(s.ears.length, 2);
+    expect(s.ears.first.side, 'left');
+    expect(s.ears.last.u, 30);
+    expect(BoxSpec.fromJson({'width': 60, 'depth': 40, 'height': 20, 'cutouts': [], 'ears': ''}).ears, isEmpty);
   });
 }

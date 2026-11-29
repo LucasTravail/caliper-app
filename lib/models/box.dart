@@ -342,10 +342,7 @@ class BoxSpec {
       fixing: fixingByName(j['fixing'] as String?),
       lidScrews: j['lid_screws'] != false,
       board: board,
-      ears: [
-        for (final e in (j['ears'] as List? ?? const []))
-          if (e is Map<String, dynamic>) Ear.fromJson(e)
-      ],
+      ears: _earsOf(j['ears']),
       cutouts: [
         for (final c in (j['cutouts'] as List? ?? const []))
           Cutout.fromJson(c as Map<String, dynamic>)
@@ -588,4 +585,26 @@ BoxParts buildBox(BoxSpec s) {
 GearMesh boxPreview(BoxParts p, BoxSpec s) {
   final lid = _place(p.lid, [s.outerWidth + 8, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]);
   return _merge([p.base, lid]);
+}
+
+/// The ears of a plan: a list of maps (saved projects) or "left 25 16 12 3 4.5; right 25 16 12 3 4.5" as the assistant writes them
+/// (side, u, w, depth, thickness, hole).
+List<Ear> _earsOf(Object? j) {
+  if (j is List) {
+    return [
+      for (final e in j)
+        if (e is Map<String, dynamic>) Ear.fromJson(e)
+    ];
+  }
+  if (j is! String) return const [];
+  final out = <Ear>[];
+  for (final part in j.split(';')) {
+    final w = part.trim().split(RegExp(r'\s+'));
+    if (w.length < 2 || !const ['front', 'back', 'left', 'right'].contains(w[0])) continue;
+    final n = [for (final v in w.skip(1)) double.tryParse(v)];
+    if (n.first == null) continue;
+    double at(int i, double def) => i < n.length ? (n[i] ?? def) : def;
+    out.add(Ear(w[0], n[0]!, w: at(1, 16), depth: at(2, 12), thickness: at(3, 3), hole: at(4, 4.5)));
+  }
+  return out;
 }
