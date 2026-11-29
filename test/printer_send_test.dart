@@ -149,7 +149,7 @@ void main() {
       final m = jsonDecode(projectFileCommand(
           fileName: 'linea_x.gcode.3mf', title: 'x', model: bambuModelById('h2s')))['print'] as Map;
       expect(m['command'], 'project_file');
-      expect(m['url'], 'file:///sdcard/linea_x.gcode.3mf');
+      expect(m['url'], 'ftp:///linea_x.gcode.3mf');
       expect(m['param'], 'Metadata/plate_1.gcode');
       expect(m['use_ams'], false);
       expect(m['timelapse'], false);

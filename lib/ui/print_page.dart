@@ -361,15 +361,24 @@ class _PrintPageState extends State<PrintPage> {
     // the external spool, when chosen without the printer having described it
     final tray = _tray ??
         (_external ? const AmsTray(amsId: 254, slot: 254) : null);
-    final outcome = await _pc.sendStart(
-        projectFileCommand(
-            fileName: _fileName!,
-            title: widget.title,
-            model: p.model,
-            tray: tray,
-            md5: md5.convert(_package!).toString()),
-        wait: widget.startWait);
-    if (!mounted) return;
+    // where the printer finds the file depends on its storage (SD card, or the USB drive of the H2 series): try the addresses in
+    // turn, as long as the refusal is about the file and not about the printer itself
+    var outcome = StartOutcome.silent;
+    for (final url in fileUrls(_fileName!)) {
+      outcome = await _pc.sendStart(
+          projectFileCommand(
+              fileName: _fileName!,
+              title: widget.title,
+              model: p.model,
+              tray: tray,
+              md5: md5.convert(_package!).toString(),
+              url: url),
+          wait: widget.startWait);
+      if (outcome != StartOutcome.refused) break;
+      final r = _pc.lastRefusal;
+      if (developerModeHint(r) != null || errorStateHint(r) != null) break; // another address would not help
+      if (!mounted) return;
+    }    if (!mounted) return;
     setState(() {
       _outcome = outcome;
       _phase = outcome == StartOutcome.started ? _Phase.printing : _Phase.notStarted;
@@ -409,7 +418,8 @@ class _PrintPageState extends State<PrintPage> {
         body: ListenableBuilder(
           listenable: _pc,
           builder: (context, _) => ListView(
-            padding: const EdgeInsets.all(16),
+            // room under the last button for the phone's own navigation bar
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 24 + MediaQuery.viewPaddingOf(context).bottom),
             children: [
               _printerCard(context),
               const SizedBox(height: 12),
@@ -463,13 +473,14 @@ class _PrintPageState extends State<PrintPage> {
     final loaded = _pc.status.loaded;
     final manualColor = _tray == null || _tray!.colorHex.isEmpty;
     return [
+      if (_pc.connected && (_pc.status.printError ?? 0) != 0) _errorCard(context),
       if (_pc.connected && _pc.status.sdCard == false)
         Card(
           color: c.errorContainer,
           child: const ListTile(
             leading: Icon(Icons.sd_card_alert),
-            title: Text('Pas de carte SD dans l\'imprimante'),
-            subtitle: Text('Elle refuse les fichiers envoyes par le reseau : inserez une carte microSD.'),
+            title: Text('Ni carte SD ni cle USB dans l\'imprimante'),
+            subtitle: Text('Elle refuse les fichiers envoyes par le reseau : inserez une carte microSD ou une cle USB.'),
           ),
         ),
       // the part on the plate
@@ -621,6 +632,21 @@ class _PrintPageState extends State<PrintPage> {
         icon: const Icon(Icons.send_to_mobile),
         label: const Text('Envoyer a l\'imprimante (sans lancer)'),
       ),    ];
+  }
+
+  /// The printer holds an error (from a failed job): it refuses to start until it is dismissed.
+  Widget _errorCard(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final err = _pc.status.printError ?? 0;
+    return Card(
+      color: c.errorContainer,
+      child: ListTile(
+        leading: const Icon(Icons.warning_amber),
+        title: Text('L\'imprimante signale une erreur (0x${err.toRadixString(16).toUpperCase()})'),
+        subtitle: const Text('Elle refuse de demarrer tant qu\'elle n\'est pas validee sur son ecran.'),
+        trailing: TextButton(onPressed: _pc.clearError, child: const Text('Effacer')),
+      ),
+    );
   }
 
   /// One filament slot: its colour, material and place. Touch it to print with it.
@@ -789,6 +815,7 @@ class _PrintPageState extends State<PrintPage> {
       const SizedBox(height: 8),
       Text(
           developerModeHint(reason) ??
+              errorStateHint(reason) ??
               (_outcome == StartOutcome.refused
               ? 'L\'imprimante a refuse de demarrer${reason != null && reason.isNotEmpty ? ' (« $reason »)' : ''}.'
               : 'L\'imprimante n\'a pas repondu a l\'ordre de demarrage.'),
@@ -807,7 +834,7 @@ class _PrintPageState extends State<PrintPage> {
             Text('Regardez l\'ecran de l\'imprimante', style: text.titleSmall),
             const SizedBox(height: 6),
             const Text(
-                'Elle attend peut-etre une confirmation (filament, plateau). Sinon, lancez le fichier vous-meme : Fichiers > carte SD > le fichier > Imprimer.'),
+                'Elle attend peut-etre une confirmation (filament, plateau). Sinon, lancez le fichier vous-meme : Fichiers > cle USB ou carte SD > le fichier > Imprimer.'),
             const SizedBox(height: 4),
             Text('Fichier : $_fileName', style: text.bodySmall),
           ]),
@@ -847,7 +874,7 @@ class _PrintPageState extends State<PrintPage> {
       const SizedBox(height: 8),
       Text('Fichier envoye', style: text.titleLarge, textAlign: TextAlign.center),
       const SizedBox(height: 8),
-      const Text('Il est sur la carte SD de l\'imprimante, rien n\'a ete lance.', textAlign: TextAlign.center),
+      const Text('Il est sur le stockage de l\'imprimante (cle USB ou carte SD), rien n\'a ete lance.', textAlign: TextAlign.center),
       const SizedBox(height: 12),
       Card(
         child: Padding(
@@ -855,7 +882,7 @@ class _PrintPageState extends State<PrintPage> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Pour l\'imprimer', style: text.titleSmall),
             const SizedBox(height: 6),
-            const Text('Sur l\'ecran de l\'imprimante : Fichiers > carte SD > le fichier > Imprimer.'),
+            const Text('Sur l\'ecran de l\'imprimante : Fichiers > cle USB ou carte SD > le fichier > Imprimer.'),
             const SizedBox(height: 4),
             Text('Fichier : $_fileName', style: text.bodySmall),
             if (r != null)

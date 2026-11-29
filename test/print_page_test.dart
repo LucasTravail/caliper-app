@@ -69,6 +69,7 @@ Future<void> _confirm(WidgetTester tester) async {
 }
 
 void main() {
+  startAddressTests();
   sdWarning();
   sendOnlyTests();
   setUp(() {
@@ -208,7 +209,7 @@ void main() {
       {'ams_id': 0, 'slot_id': 1}
     ]);
     expect(cmd['md5'], md5.convert(bytes).toString());
-    expect(cmd['url'], 'file:///sdcard/linea_boitier_switch.gcode.3mf');
+    expect(cmd['url'], 'ftp:///linea_boitier_switch.gcode.3mf');
 
     // the live view, then the pause
     expect(find.text('Prepare l\'impression'), findsOneWidget);
@@ -267,14 +268,24 @@ void main() {
     expect(find.text('Fichier envoye, impression non demarree'), findsOneWidget);
     expect(find.textContaining('file not found'), findsWidgets);
     expect(find.textContaining('Regardez l\'ecran'), findsOneWidget);
-    expect(find.textContaining('Fichiers > carte SD'), findsOneWidget);
+    expect(find.textContaining('Fichiers > cle USB'), findsOneWidget);
     expect(find.text('Reessayer le demarrage'), findsOneWidget);
     // the technical details: what was sent and what came back
     await tester.ensureVisible(find.text('Details techniques'));
     await tester.tap(find.text('Details techniques'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('envoye :'), findsOneWidget);
-    expect(find.textContaining('recu :'), findsOneWidget);
+    // the three addresses were tried in turn, each refused with "file not found"
+    expect(find.textContaining('envoye :'), findsNWidgets(3));
+    expect(find.textContaining('recu :'), findsNWidgets(3));
+    final urls = [
+      for (final m in fake.sent)
+        if (m.contains('project_file')) (jsonDecode(m)['print']['url'] as String)
+    ];
+    expect(urls, [
+      'ftp:///linea_essai.gcode.3mf',
+      'file:///sdcard/linea_essai.gcode.3mf',
+      'file:///usb/linea_essai.gcode.3mf',
+    ]);
     expect(find.textContaining('project_file'), findsWidgets);
   });
 
@@ -371,7 +382,7 @@ void sendOnlyTests() {
     expect(ftp.storedName, 'linea_boitier_switch.gcode.3mf');
     expect(find.text('Fichier envoye'), findsOneWidget);
     expect(find.textContaining('rien n\'a ete lance'), findsOneWidget);
-    expect(find.textContaining('Fichiers > carte SD'), findsOneWidget);
+    expect(find.textContaining('Fichiers > cle USB'), findsOneWidget);
     // the printer was not told to start
     expect(fake.published.values.any((m) => m.contains('project_file')), isFalse);
 
@@ -383,7 +394,7 @@ void sendOnlyTests() {
     await _network(tester, 300);
     final cmd = (jsonDecode(fake.published['device/094000000000000/request']!) as Map)['print'] as Map;
     expect(cmd['command'], 'project_file');
-    expect(cmd['url'], 'file:///sdcard/linea_boitier_switch.gcode.3mf');
+    expect(cmd['url'], 'ftp:///linea_boitier_switch.gcode.3mf');
     expect(find.text('Prepare l\'impression'), findsOneWidget);
     // the file was sent once, not again
     expect(ftp.commands.where((l) => l.startsWith('STOR')).length, 1);
@@ -405,7 +416,7 @@ void sdWarning() {
     final c = await _connected(FakePrinter(ams: true, sdcard: false));
     addTearDown(c.dispose);
     await _open(tester, PrintPage(printer: c, parts: _parts, title: 't', slicer: _sliceNow));
-    expect(find.text('Pas de carte SD dans l\'imprimante'), findsOneWidget);
+    expect(find.text('Ni carte SD ni cle USB dans l\'imprimante'), findsOneWidget);
     expect(find.textContaining('microSD'), findsOneWidget);
   });
 
@@ -413,7 +424,7 @@ void sdWarning() {
     final c = await _connected(FakePrinter(ams: true, sdcard: true));
     addTearDown(c.dispose);
     await _open(tester, PrintPage(printer: c, parts: _parts, title: 't', slicer: _sliceNow));
-    expect(find.text('Pas de carte SD dans l\'imprimante'), findsNothing);
+    expect(find.text('Ni carte SD ni cle USB dans l\'imprimante'), findsNothing);
   });
 
   testWidgets('a start refused for a missing signature says to enable the developer mode', (tester) async {
@@ -436,5 +447,69 @@ void sdWarning() {
     expect(find.text('Fichier envoye, impression non demarree'), findsOneWidget);
     expect(find.textContaining('mode developpeur n\'est pas active'), findsOneWidget);
     expect(find.textContaining('Mode developpeur'), findsOneWidget);
+  });
+}
+
+void startAddressTests() {
+  testWidgets('the second address is the right one: the print starts there, and the others are not tried', (tester) async {
+    final ftp = FakeFtp();
+    await tester.runAsync(ftp.start);
+    addTearDown(() => tester.runAsync(ftp.stop));
+    final fake = FakePrinter(start: 'run', ams: true, acceptUrl: 'file:///sdcard/');
+    final c = await _connected(fake);
+    addTearDown(c.dispose);
+    await _open(
+        tester,
+        PrintPage(
+            printer: c,
+            parts: _parts,
+            title: 'Essai',
+            slicer: _sliceNow,
+            uploader: FtpsUploader(secure: false, port: ftp.port)));
+    await _tapPrint(tester);
+    await _confirm(tester);
+    await _network(tester);
+    final urls = [
+      for (final m in fake.sent)
+        if (m.contains('project_file')) (jsonDecode(m)['print']['url'] as String)
+    ];
+    expect(urls, ['ftp:///linea_essai.gcode.3mf', 'file:///sdcard/linea_essai.gcode.3mf']);
+    expect(find.text('Prepare l\'impression'), findsOneWidget);
+  });
+
+  testWidgets('an error state stops after one try, says so, and the error can be cleared', (tester) async {
+    final ftp = FakeFtp();
+    await tester.runAsync(ftp.start);
+    addTearDown(() => tester.runAsync(ftp.stop));
+    final fake = FakePrinter(start: 'errorstate', ams: true, printError: 0x5004002);
+    final c = await _connected(fake);
+    addTearDown(c.dispose);
+    await _open(
+        tester,
+        PrintPage(
+            printer: c,
+            parts: _parts,
+            title: 'Essai',
+            slicer: _sliceNow,
+            uploader: FtpsUploader(secure: false, port: ftp.port)));
+    // the error is shown before anything is tried
+    expect(find.textContaining('signale une erreur (0x5004002)'), findsOneWidget);
+    await _tapPrint(tester);
+    await _confirm(tester);
+    await _network(tester);
+    expect(fake.sent.where((m) => m.contains('project_file')).length, 1); // another address would not help
+    expect(find.textContaining('etat d\'erreur'), findsOneWidget);
+
+    // clearing it sends the command with the job identifier and the code, and the card goes away
+    await tester.tap(find.text('Retour'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Effacer'));
+    await tester.pump();
+    final clear = fake.sent.firstWhere((m) => m.contains('clean_print_error'));
+    final p = (jsonDecode(clear) as Map)['print'] as Map;
+    expect(p['subtask_id'], '42');
+    expect(p['print_error'], 0x5004002);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('signale une erreur'), findsNothing);
   });
 }

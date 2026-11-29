@@ -58,7 +58,7 @@ class PrinterDiagnostic {
         'Etat : ${s.stateText}${s.state != null ? ' (${s.state})' : ''}\n'
         'Buse ${s.nozzle?.toStringAsFixed(0) ?? '?'} °C, plateau ${s.bed?.toStringAsFixed(0) ?? '?'} °C, Wi-Fi ${s.wifi ?? '?'}\n'
         '${s.printError != null && s.printError != 0 ? 'Erreur imprimante : 0x${s.printError!.toRadixString(16)}\n' : ''}'
-        'Carte SD : ${s.sdCard == null ? 'non indiquee' : (s.sdCard! ? 'presente' : 'ABSENTE')}\n'
+        'Carte SD / cle USB : ${s.sdCard == null ? 'non indiquee' : (s.sdCard! ? 'presente' : 'ABSENTE')}\n'
         '${keys.length} champs recus : ${keys.take(40).join(', ')}${keys.length > 40 ? '...' : ''}'));
 
     // 3. the AMS
@@ -80,9 +80,9 @@ class PrinterDiagnostic {
     final noCard = client.status.sdCard == false;
     if (noCard) {
       add(const DiagStep(
-          'Carte SD',
+          'Stockage (SD ou USB)',
           false,
-          'L\'imprimante annonce n\'avoir aucune carte SD : elle refuse les fichiers envoyes par le reseau. Inserez une carte microSD dans l\'imprimante, puis relancez.'));
+          'L\'imprimante annonce n\'avoir ni carte SD ni cle USB : elle refuse les fichiers envoyes par le reseau. Inserez une carte microSD ou une cle USB, puis relancez.'));
     }
 
     // 4. the transfer: where can a file be written? (the printer may only take some names, or only some folders)
@@ -109,7 +109,7 @@ class PrinterDiagnostic {
 
     // 5. the SD card
     if (!noCard) {
-    running('Carte SD');
+    running('Stockage (SD ou USB)');
     try {
       final root = await _uploader.list(host: p.ip.trim(), password: code);
       var cache = <String>[];
@@ -120,16 +120,16 @@ class PrinterDiagnostic {
       final seen = [...root.map(name), ...cache.map((l) => 'cache/${name(l)}')];
       final ours = [...root, ...cache].where((l) => l.contains('linea_')).map((l) => l.trim()).toList();
       add(DiagStep(
-          'Carte SD',
+          'Stockage (SD ou USB)',
           landed.isEmpty ? null : landed.any((n) => seen.contains(n)),
           'Racine : ${root.length} elements, dossier cache : ${cache.length}\n'
           '${landed.isEmpty ? '' : (landed.any((n) => seen.contains(n)) ? 'Le fichier de test y est.\n' : 'Le fichier de test n\'est PAS dans la liste.\n')}'
           '${ours.isEmpty ? 'Aucun fichier Linea.' : 'Fichiers Linea :\n${ours.take(10).join('\n')}'}\n'
           'Contenu : ${seen.take(30).join(', ')}'));
     } on PrinterException catch (e) {
-      add(DiagStep('Carte SD', false, e.message));
+      add(DiagStep('Stockage (SD ou USB)', false, e.message));
     } catch (e) {
-      add(DiagStep('Carte SD', false, '$e'));
+      add(DiagStep('Stockage (SD ou USB)', false, '$e'));
     }
     }
 
@@ -144,34 +144,32 @@ class PrinterDiagnostic {
       add(DiagStep('Nettoyage', gone == landed.length,
           gone == landed.length ? 'Fichiers de test supprimes.' : '$gone fichier(s) sur ${landed.length} supprime(s).'));
     }
-    // 7. does it answer a command: a start request for a file that does not exist, which cannot print anything
-    if (client.status.printing) {
-      add(const DiagStep('Reponse a une commande', null, 'Impression en cours : ce test est saute.'));
+    // 7. does it answer a command? Asking for its versions changes nothing on the printer (a start request for a file that does not
+    // exist, tried before, left the printer in an error state)
+    running('Reponse a une commande');
+    final info = await client.queryVersion(wait: const Duration(seconds: 6));
+    if (info == null) {
+      add(const DiagStep('Reponse a une commande', false,
+          'Aucune reponse : l\'imprimante ignore les commandes. Le mode developpeur est-il bien active (en plus du mode LAN) ?'));
     } else {
-      running('Reponse a une commande');
-      final cmd = projectFileCommand(
-          fileName: 'linea_inexistant.gcode.3mf', title: 'diagnostic', model: p.model);
-      final outcome = await client.sendStart(cmd, wait: const Duration(seconds: 8));
-      switch (outcome) {
-        case StartOutcome.refused:
-          final hint = developerModeHint(client.lastRefusal);
-          if (hint != null) {
-            add(DiagStep('Reponse a une commande', false, hint));
-            break;
-          }
-          add(DiagStep('Reponse a une commande', true,
-              'L\'imprimante repond aux commandes (refus normal, le fichier n\'existe pas) : « ${client.lastRefusal ?? ''} ».'));
-        case StartOutcome.started:
-          add(const DiagStep('Reponse a une commande', true, 'L\'imprimante a reagi a la commande.'));
-        case StartOutcome.silent:
-          add(const DiagStep('Reponse a une commande', false,
-              'Aucune reponse : l\'imprimante ignore les commandes. Le mode developpeur est-il bien active (en plus du mode LAN) ?'));
-      }
-      if (client.exchanges.isNotEmpty) {
-        add(DiagStep('Echanges', null, client.exchanges.join('\n')));
+      final hint = developerModeHint('${info['reason']}');
+      if (hint != null || '${info['result']}'.toLowerCase().startsWith('fail')) {
+        add(DiagStep('Reponse a une commande', false,
+            hint ?? 'L\'imprimante refuse la commande : ${info['reason'] ?? info['result']}.'));
+      } else {
+        final mods = client.moduleVersions;
+        add(DiagStep('Reponse a une commande', true,
+            'L\'imprimante accepte les commandes.${mods.isEmpty ? '' : '\nVersions : ${mods.take(6).join(', ')}'}'));
       }
     }
-    return steps;
+    final err = client.status.printError;
+    if (err != null && err != 0) {
+      add(DiagStep('Erreur de l\'imprimante', false,
+          'Code 0x${err.toRadixString(16).toUpperCase()}. Elle refuse de demarrer tant que l\'erreur n\'est pas validee sur son ecran (ou effacee depuis la page Imprimer).'));
+    }
+    if (client.exchanges.isNotEmpty) {
+      add(DiagStep('Echanges', null, client.exchanges.join('\n')));
+    }    return steps;
   }
 
   /// The steps as one text, to copy and send.

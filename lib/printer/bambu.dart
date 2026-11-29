@@ -157,6 +157,7 @@ class PrinterStatus {
     this.trayNow,
     this.printError,
     this.sdCard,
+    this.subtaskId,
   });
 
   /// `IDLE`, `PREPARE`, `RUNNING`, `PAUSE`, `FINISH` or `FAILED`.
@@ -176,6 +177,9 @@ class PrinterStatus {
 
   /// Whether the printer says it has an SD card (false: none, files cannot be sent to it); null when it did not say.
   final bool? sdCard;
+
+  /// The identifier of the last job (needed to clear an error).
+  final String? subtaskId;
 
   /// The slots that hold a filament, plus the external spool if it holds one.
   List<AmsTray> get loaded => [
@@ -281,6 +285,7 @@ class PrinterStatus {
       trayNow: nextNow,
       printError: report.containsKey('print_error') ? i('print_error') : printError,
       sdCard: report['sdcard'] is bool ? report['sdcard'] as bool : sdCard,
+      subtaskId: s('subtask_id') ?? subtaskId,
     );
   }
 

@@ -11,7 +11,23 @@ const _p = BambuPrinter(modelId: 'p1s', ip: '192.168.1.42', serial: '01P00A12345
 
 /// A printer on the network: answers `pushall` with its state, or refuses, or says nothing.
 class FakePrinter implements PrinterTransport {
-  FakePrinter({this.fail, this.silent = false, this.start = 'run', this.ams = false, this.sdcard});
+  FakePrinter(
+      {this.fail,
+      this.silent = false,
+      this.start = 'run',
+      this.ams = false,
+      this.sdcard,
+      this.printError,
+      this.acceptUrl});
+
+  /// An error the printer holds from a failed job (its code), reported with the full state.
+  final int? printError;
+
+  /// If set, a start command only works when its url contains this (the printer finds the file there), else "file not found".
+  final String? acceptUrl;
+
+  /// Every message received, in order.
+  final sent = <String>[];
 
   /// What it says about its SD card (null: nothing).
   final bool? sdcard;
@@ -46,11 +62,38 @@ class FakePrinter implements PrinterTransport {
   @override
   void publish(String topic, String message) {
     published[topic] = message;
+    sent.add(message);
     final cmd = jsonDecode(message) as Map;
     if (silent) return;
     final printCmd = cmd['print']?['command'];
+    if (cmd['info']?['command'] == 'get_version') {
+      if (start == 'ignore') return;
+      scheduleMicrotask(() => say(start == 'verify'
+          ? {'info': {'command': 'get_version', 'result': 'failed', 'reason': 'mqtt message verify failed'}}
+          : {
+              'info': {
+                'command': 'get_version',
+                'result': 'success',
+                'reason': '',
+                'module': [
+                  {'name': 'ota', 'sw_ver': '01.02.00.00'},
+                  {'name': 'esp32', 'sw_ver': '01.03.00.00'}
+                ]
+              }
+            }));
+      return;
+    }
+    if (printCmd == 'clean_print_error') {
+      scheduleMicrotask(() => say({'print': {'command': 'clean_print_error', 'result': 'success', 'print_error': 0}}));
+      return;
+    }
     if (printCmd == 'project_file') {
-      if (start == 'run') {
+      final url = '${cmd['print']['url']}';
+      if (start == 'run' && acceptUrl != null && !url.contains(acceptUrl!)) {
+        scheduleMicrotask(() => say({'print': {'command': 'project_file', 'result': 'fail', 'reason': 'file not found'}}));
+      } else if (start == 'errorstate') {
+        scheduleMicrotask(() => say({'print': {'command': 'project_file', 'result': 'FAIL', 'reason': 'ERROR STATE'}}));
+      } else if (start == 'run') {
         scheduleMicrotask(() => say({'print': {'gcode_state': 'PREPARE', 'command': 'project_file', 'result': 'success'}}));
       } else if (start == 'verify') {
         scheduleMicrotask(() => say({'print': {'command': 'project_file', 'result': 'failed', 'reason': 'mqtt message verify failed', 'err_code': 84033543}}));
@@ -72,6 +115,8 @@ class FakePrinter implements PrinterTransport {
               'subtask_name': '',
               if (ams) ...amsReport,
               if (sdcard != null) 'sdcard': sdcard,
+              if (printError != null) 'print_error': printError,
+              'subtask_id': '42',
             }
           }));
     }

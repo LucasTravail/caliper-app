@@ -44,7 +44,7 @@ void main() {
     expect(ams.detail, contains('#1976D2'));
     expect(ams.detail, contains('Emplacement en cours : 1'));
     expect(_step(steps, 'Transfert d\'un petit fichier (FTPS)').ok, isTrue);
-    final sd = _step(steps, 'Carte SD');
+    final sd = _step(steps, 'Stockage (SD ou USB)');
     expect(sd.ok, isTrue);
     expect(sd.detail, contains('Le fichier de test y est'));
     expect(sd.detail, contains('linea_old.gcode.3mf'));
@@ -53,11 +53,12 @@ void main() {
     expect(ftp.files.containsKey('linea_old.gcode.3mf'), isTrue); // other files untouched
     final cmd = _step(steps, 'Reponse a une commande');
     expect(cmd.ok, isTrue);
-    expect(cmd.detail, contains('file not found'));
+    expect(cmd.detail, contains('accepte les commandes'));
+    expect(cmd.detail, contains('ota 01.02.00.00'));
     // it reported progress as it went, one step more each time at least
     expect(seen.length, greaterThan(steps.length));
     // nothing that can print was sent: the start asked for a file that does not exist
-    expect(c.exchanges.first, contains('linea_inexistant'));
+    expect(c.exchanges.any((e) => e.contains('project_file')), isFalse);
     expect(PrinterDiagnostic.asText(steps), contains('[OK] AMS'));
   });
 
@@ -86,7 +87,7 @@ void main() {
         .run(_p, 'x', (_) {});
     expect(_step(steps, 'Transfert d\'un petit fichier (FTPS)').ok, isFalse);
     expect(_step(steps, 'Transfert d\'un petit fichier (FTPS)').detail, contains('Code d\'acces refuse'));
-    expect(_step(steps, 'Carte SD').ok, isFalse);
+    expect(_step(steps, 'Stockage (SD ou USB)').ok, isFalse);
     // the link itself and the commands still work
     expect(_step(steps, 'Connexion a l\'imprimante').ok, isTrue);
     expect(_step(steps, 'Reponse a une commande').ok, isTrue);
@@ -102,7 +103,7 @@ void main() {
     expect(steps.single.detail, contains('introuvable'));
   });
 
-  test('during a print the command test is skipped (nothing is sent)', () async {
+  test('during a print nothing that could disturb it is sent', () async {
     final ftp = FakeFtp();
     await ftp.start();
     addTearDown(ftp.stop);
@@ -114,8 +115,8 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     final steps = await PrinterDiagnostic(client: c, uploader: FtpsUploader(secure: false, port: ftp.port))
         .run(_p, 'x', (_) {});
-    expect(_step(steps, 'Reponse a une commande').detail, contains('saute'));
-    expect(fake.published.values.any((m) => m.contains('project_file')), isFalse);
+    expect(_step(steps, 'Reponse a une commande').ok, isTrue);
+    expect(fake.sent.any((m) => m.contains('project_file')), isFalse);
   });
 
   testWidgets('the page runs it, shows the steps and offers to copy the report', (tester) async {
@@ -139,7 +140,7 @@ void main() {
     }
     await tester.pumpAndSettle();
     expect(find.text('AMS'), findsOneWidget);
-    expect(find.text('Carte SD'), findsOneWidget);
+    expect(find.text('Stockage (SD ou USB)'), findsOneWidget);
     expect(find.text('Relancer'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Copier le rapport'), 300, scrollable: find.byType(Scrollable).first);
     expect(find.text('Copier le rapport'), findsOneWidget);
@@ -202,9 +203,9 @@ void sdCardTests() {
     addTearDown(c.dispose);
     final steps = await PrinterDiagnostic(client: c, uploader: FtpsUploader(secure: false, port: ftp.port))
         .run(_p, 'x', (_) {});
-    final sd = _step(steps, 'Carte SD');
+    final sd = _step(steps, 'Stockage (SD ou USB)');
     expect(sd.ok, isFalse);
-    expect(sd.detail, contains('aucune carte SD'));
+    expect(sd.detail, contains('ni carte SD ni cle USB'));
     expect(steps.any((s) => s.title.startsWith('Transfert')), isFalse);
     expect(ftp.commands, isEmpty); // not even a connection to the file server
     expect(_step(steps, 'Rapport de l\'imprimante').detail, contains('ABSENTE'));

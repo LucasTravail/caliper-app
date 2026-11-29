@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
+import 'package:flutter/services.dart' show MethodCall, MethodChannel, PlatformException;
 import 'package:crypto/crypto.dart';
 
 import 'bambu.dart';
@@ -131,6 +132,9 @@ Uint8List buildPrintPackage({
 // ---------------------------------------------------------------------------------------------------------------
 // The commands
 
+/// The addresses to try, in order, for a file that was sent to the root of the printer's storage.
+List<String> fileUrls(String fileName) => ['ftp:///$fileName', 'file:///sdcard/$fileName', 'file:///usb/$fileName'];
+
 /// The MQTT message that starts the print of a `.gcode.3mf` that is on the printer's SD card, on the filament [tray]
 /// (a slot of the AMS, the external spool, or null when nothing was chosen).
 ///
@@ -143,6 +147,7 @@ String projectFileCommand({
   AmsTray? tray,
   String md5 = '',
   bool bedLevelling = true,
+  String? url,
 }) {
   final external = tray == null || tray.external;
   final useAms = tray != null && !tray.external;
@@ -168,7 +173,8 @@ String projectFileCommand({
       'subtask_id': '0',
       'subtask_name': title,
       'file': '',
-      'url': 'file:///sdcard/$fileName',
+      // "ftp:///name" is relative to the root of the file server: the SD card, or the USB drive of the H2 series
+      'url': url ?? 'ftp:///$fileName',
       'md5': md5,
       'timelapse': false,
       'bed_type': 'auto',
@@ -287,11 +293,21 @@ class _FtpSession {
 /// A file transfer to the printer's SD card. The printer's certificate is its own, so it is accepted as is (the link stays
 /// on the home network). Set [secure] to false only to test against a plain FTP server.
 class FtpsUploader {
-  FtpsUploader({this.secure = true, this.port = 990, this.timeout = const Duration(seconds: 15)});
+  FtpsUploader(
+      {this.secure = true,
+      this.port = 990,
+      this.timeout = const Duration(seconds: 15),
+      this.useNative});
 
   final bool secure;
   final int port;
   final Duration timeout;
+
+  /// Whether the transfer goes through the Android module (which can reuse the TLS session, as the printer demands). By default:
+  /// yes on Android for a secure transfer. The Dart code is used elsewhere and in the tests against a plain server.
+  final bool? useNative;
+
+  bool get _native => useNative ?? (Platform.isAndroid && secure);
 
   Future<T> _session<T>(String host, String user, String password, Future<T> Function(_FtpSession) body) async {
     _FtpSession? s;
@@ -320,8 +336,12 @@ class FtpsUploader {
     required Uint8List bytes,
     String user = 'bblp',
     void Function(int sent, int total)? onProgress,
-  }) =>
-      _session(host, user, password, (s) async {
+  }) {
+    if (_native) {
+      return _NativeFtp.upload(
+          host: host, port: port, user: user, password: password, name: remoteName, bytes: bytes, onProgress: onProgress);
+    }
+    return _session(host, user, password, (s) async {
         final raw = await s.openData();
         Socket? data;
         try {
@@ -350,6 +370,7 @@ class FtpsUploader {
           raw.destroy();
         }
       });
+  }
 
   /// The lines of a directory listing of [path] on the SD card ("" for the top).
   Future<List<String>> list({
@@ -357,8 +378,9 @@ class FtpsUploader {
     required String password,
     String path = '',
     String user = 'bblp',
-  }) =>
-      _session(host, user, password, (s) async {
+  }) {
+    if (_native) return _NativeFtp.list(host: host, port: port, user: user, password: password, path: path);
+    return _session(host, user, password, (s) async {
         final raw = await s.openData();
         Socket? data;
         try {
@@ -389,6 +411,7 @@ class FtpsUploader {
           raw.destroy();
         }
       });
+  }
 
   /// Removes a file from the SD card; false if it was not there.
   Future<bool> delete({
@@ -396,11 +419,15 @@ class FtpsUploader {
     required String password,
     required String remoteName,
     String user = 'bblp',
-  }) =>
-      _session(host, user, password, (s) async {
-        final r = await s.cmd('DELE $remoteName');
-        return r.$1 == 250;
-      });
+  }) {
+    if (_native) {
+      return _NativeFtp.delete(host: host, port: port, user: user, password: password, name: remoteName);
+    }
+    return _session(host, user, password, (s) async {
+      final r = await s.cmd('DELE $remoteName');
+      return r.$1 == 250;
+    });
+  }
 
   static const _sessionReuse =
       'L\'imprimante a refuse la connexion de transfert (elle exige de reutiliser la session securisee, ce que ce telephone ne sait pas encore faire). '
@@ -466,4 +493,94 @@ class _Replies {
   }
 
   void dispose() => _sub.cancel();
+}
+
+/// The Android module (android/.../FtpsClient.kt): FTPS that reuses the TLS session of the control connection, which the printer
+/// requires and Dart's sockets cannot do.
+class _NativeFtp {
+  static const _channel = MethodChannel('linea/ftps');
+  static void Function(int, int)? _progress;
+  static bool _ready = false;
+
+  static void _setup() {
+    if (_ready) return;
+    _ready = true;
+    _channel.setMethodCallHandler((MethodCall c) async {
+      if (c.method == 'progress') {
+        final a = c.arguments as Map;
+        _progress?.call((a['sent'] as num).toInt(), (a['total'] as num).toInt());
+      }
+    });
+  }
+
+  static Map<String, Object?> _args(String host, int port, String user, String password, [Map<String, Object?> more = const {}]) =>
+      {'host': host, 'port': port, 'user': user, 'password': password, ...more};
+
+  static PrinterException _error(PlatformException e) {
+    final code = e.code, msg = e.message ?? '';
+    if (kDebugMode) debugPrint('[ftp] native error: $code $msg');
+    if (code.startsWith('ftp_')) {
+      return PrinterException(FtpsUploader._explain(int.tryParse(code.substring(4)) ?? 0, msg, 'transfert'));
+    }
+    final m = msg.toLowerCase();
+    if (m.contains('timeout') || m.contains('timed out')) {
+      return PrinterException('L\'imprimante ne repond plus pendant le transfert.');
+    }
+    if (m.contains('handshake') || m.contains('ssl')) {
+      return PrinterException('Connexion securisee impossible avec l\'imprimante ($msg).');
+    }
+    return PrinterException(
+        'Transfert impossible : l\'imprimante ne repond pas sur le port 990. Verifiez le mode LAN et le Wi-Fi. ($msg)');
+  }
+
+  static Future<void> upload({
+    required String host,
+    required int port,
+    required String user,
+    required String password,
+    required String name,
+    required Uint8List bytes,
+    void Function(int, int)? onProgress,
+  }) async {
+    _setup();
+    _progress = onProgress;
+    try {
+      await _channel.invokeMethod('upload', _args(host, port, user, password, {'name': name, 'bytes': bytes}));
+    } on PlatformException catch (e) {
+      throw _error(e);
+    } finally {
+      _progress = null;
+    }
+  }
+
+  static Future<List<String>> list({
+    required String host,
+    required int port,
+    required String user,
+    required String password,
+    required String path,
+  }) async {
+    _setup();
+    try {
+      final r = await _channel.invokeMethod<List<Object?>>('list', _args(host, port, user, password, {'path': path}));
+      return [for (final l in r ?? const []) '$l'];
+    } on PlatformException catch (e) {
+      throw _error(e);
+    }
+  }
+
+  static Future<bool> delete({
+    required String host,
+    required int port,
+    required String user,
+    required String password,
+    required String name,
+  }) async {
+    _setup();
+    try {
+      return await _channel.invokeMethod<bool>('delete', _args(host, port, user, password, {'name': name})) ?? false;
+    } on PlatformException catch (e) {
+      throw _error(e);
+    }
+  }
 }

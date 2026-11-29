@@ -128,6 +128,13 @@ enum PrinterLink { none, connecting, connected, failed }
 
 /// The printer refuses commands that are not signed by Bambu unless the developer mode is on: it answers "mqtt message verify failed".
 /// Returns the words to tell the user, or null for any other reason.
+String? errorStateHint(String? reason) {
+  if ((reason ?? '').toUpperCase().contains('ERROR STATE')) {
+    return 'L\'imprimante est en etat d\'erreur et refuse de demarrer : validez le message sur son ecran, ou effacez l\'erreur ici.';
+  }
+  return null;
+}
+
 String? developerModeHint(String? reason) {
   final r = (reason ?? '').toLowerCase();
   if (r.contains('verify failed') || r.contains('84033543')) {
@@ -236,7 +243,24 @@ class PrinterClient extends ChangeNotifier {
 
   var _logged = 0;
 
+  Completer<Map<String, dynamic>?>? _versionWait;
+  List<String> moduleVersions = const [];
+
   void _onReport(String raw) {
+    // the answer to the version request: "info", not "print"
+    try {
+      final j = jsonDecode(raw);
+      if (j is Map && j['info'] is Map && j['info']['command'] == 'get_version') {
+        final info = Map<String, dynamic>.from(j['info'] as Map);
+        moduleVersions = [
+          for (final m in (info['module'] as List? ?? const []))
+            if (m is Map && m['sw_ver'] != null) '${m['name']} ${m['sw_ver']}'
+        ];
+        _note('recu : version ${moduleVersions.length} modules, resultat ${info['result']}');
+        final w = _versionWait;
+        if (w != null && !w.isCompleted) w.complete(info);
+      }
+    } catch (_) {}
     if (kDebugMode) {
       // the first full state is logged whole (it shows what this printer reports), the next ones shortened
       final limit = _logged++ < 2 ? 30000 : 500;
@@ -315,6 +339,31 @@ class PrinterClient extends ChangeNotifier {
     } finally {
       _starting = null;
     }
+  }
+
+  /// Asks for the versions of the printer's modules: harmless, and it shows that commands are accepted. Null if it says nothing.
+  Future<Map<String, dynamic>?> queryVersion({Duration wait = const Duration(seconds: 6)}) async {
+    final c = _versionWait = Completer<Map<String, dynamic>?>();
+    send(jsonEncode({'info': {'sequence_id': '${DateTime.now().millisecondsSinceEpoch % 100000}', 'command': 'get_version'}}));
+    try {
+      return await c.future.timeout(wait);
+    } on TimeoutException {
+      return null;
+    } finally {
+      _versionWait = null;
+    }
+  }
+
+  /// Dismisses the error the printer holds from a failed job (its message on the screen).
+  void clearError() {
+    send(jsonEncode({
+      'print': {
+        'sequence_id': '${DateTime.now().millisecondsSinceEpoch % 100000}',
+        'command': 'clean_print_error',
+        'subtask_id': status.subtaskId ?? '',
+        'print_error': status.printError ?? 0,
+      }
+    }));
   }
 
   void pause() => send(jsonEncode({'print': {'sequence_id': '1', 'command': 'pause', 'param': ''}}));
