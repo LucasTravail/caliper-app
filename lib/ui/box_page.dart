@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
@@ -12,6 +14,7 @@ import '../ble/caliper_client.dart';
 import '../models/box.dart';
 import '../models/box_project.dart';
 import '../models/gear.dart' show GearMesh, writeBinaryStl;
+import '../models/solid.dart';
 import '../printer/printer_client.dart';
 import '../printer/slicer.dart' show SlicePart;
 import 'ai_model_picker.dart';
@@ -72,6 +75,12 @@ class _BoxPageState extends State<BoxPage> {
   BoxSpec? _spec;
   GearMesh? _preview;
   BoxParts? _parts;
+
+  // a free-form part (instead of the box): its text, what was built from it, and the preview
+  String? _solidText;
+  SolidResult? _solid;
+  GearMesh? _solidPreview;
+  bool _building = false;
   List<String> _problems = const [];
   bool _busy = false;
   String? _error;
@@ -106,6 +115,7 @@ class _BoxPageState extends State<BoxPage> {
       c.dispose();
     }
     _wantListening = false;
+    _micWatch?.cancel();
     _speech.stop();
     super.dispose();
   }
@@ -132,6 +142,7 @@ class _BoxPageState extends State<BoxPage> {
       ],
       lastReply: _reply?.raw,
       spec: _spec?.toJson(),
+      solid: _solidText,
       model: _model.id,
       spent: _spent,
     ));
@@ -177,6 +188,7 @@ class _BoxPageState extends State<BoxPage> {
         _setSpec(BoxSpec.fromJson(p.spec!));
       } catch (_) {}
     }
+    if (p.solid != null) _setSolid(p.solid!);
   }
 
   Future<void> _rename() async {
@@ -234,6 +246,10 @@ class _BoxPageState extends State<BoxPage> {
     }
     if (_listening) await _stopListening();
     final photos = List<Uint8List>.of(_photos);
+    // what the assistant gets: the message, and the reasons why its last free-form part could not be built, if any
+    final aiText = _solid != null && _solid!.problems.isNotEmpty
+        ? '$text\n[L\'application n\'a pas pu construire ta derniere piece : ${_solid!.problems.join(' ')} Corrige le solid.]'
+        : text;
     setState(() {
       _busy = true;
       _error = null;
@@ -248,7 +264,7 @@ class _BoxPageState extends State<BoxPage> {
         apiKey: key,
         model: _model,
         history: _history,
-        userText: text,
+        userText: aiText,
         photos: photos,
         client: widget.network,
         research: widget.network == null,
@@ -291,6 +307,25 @@ class _BoxPageState extends State<BoxPage> {
     _problems = problems;
   }
 
+  /// Builds a free-form part in the background (it takes a few seconds for a big one) and shows it when done.
+  Future<void> _setSolid(String text) async {
+    _solidText = text;
+    _building = true;
+    if (mounted) setState(() {});
+    SolidResult r;
+    try {
+      r = await compute(_buildSolidIn, text);
+    } catch (e) {
+      r = SolidResult(const [], const [], ['$e']);
+    }
+    if (!mounted || _solidText != text) return;
+    setState(() {
+      _building = false;
+      _solid = r;
+      _solidPreview = r.meshes.isEmpty ? null : previewOfSolids(r.meshes);
+    });
+  }
+
   void _apply(BoxReply reply) {
     for (final c in _answers.values) {
       c.dispose();
@@ -301,8 +336,24 @@ class _BoxPageState extends State<BoxPage> {
     _input.clear();
     setState(() {
       _reply = reply;
-      final spec = reply.spec ?? _spec; // keep the last good plan if this answer has none
-      if (spec != null) _setSpec(spec);
+      if (reply.solid != null) {
+        // a free-form part replaces the box
+        _spec = null;
+        _parts = null;
+        _preview = null;
+        _problems = const [];
+        _setSolid(reply.solid!);
+      } else {
+        final spec = reply.spec ?? _spec; // keep the last good plan if this answer has none
+        if (spec != null) {
+          _setSpec(spec);
+          if (reply.spec != null) {
+            _solidText = null;
+            _solid = null;
+            _solidPreview = null;
+          }
+        }
+      }
       _spent += reply.costUsd;
       _log.add(_Bubble(false, reply.message));
     });
@@ -324,6 +375,9 @@ class _BoxPageState extends State<BoxPage> {
   /// for instance, it is started again at once and what was said so far is kept in the field.
   bool _wantListening = false;
   String _micBase = '';
+  int _micSession = 0;
+  bool _restarting = false;
+  Timer? _micWatch;
 
   Future<void> _toggleListening() async {
     if (_listening) return _stopListening();
@@ -336,6 +390,7 @@ class _BoxPageState extends State<BoxPage> {
           if (!_wantListening) return;
           if (e.permanent && !_retryable(e.errorMsg)) {
             _wantListening = false;
+            _micWatch?.cancel();
             if (mounted) setState(() => _listening = false);
           } else {
             _restartListening();
@@ -352,8 +407,15 @@ class _BoxPageState extends State<BoxPage> {
       _micBase = _input.text.trim();
       setState(() => _listening = true);
       await _startRecognizer();
+      // a watchdog: whatever the phone does (the recogniser stops after a silence, after an error, with no event at all), the
+      // microphone is brought back as long as the user has not closed it
+      _micWatch?.cancel();
+      _micWatch = Timer.periodic(const Duration(milliseconds: 700), (_) {
+        if (_wantListening && mounted && !_restarting && !_speech.isListening) _restartListening();
+      });
     } catch (_) {
       _wantListening = false;
+      _micWatch?.cancel();
       if (mounted) {
         setState(() {
           _listening = false;
@@ -364,37 +426,50 @@ class _BoxPageState extends State<BoxPage> {
   }
 
   // silence and "nothing understood" are not reasons to close the microphone
-  bool _retryable(String m) => m.contains('no_match') || m.contains('timeout');
-
-  bool _restarting = false;
+  bool _retryable(String m) => m.contains('no_match') || m.contains('timeout') || m.contains('busy');
 
   Future<void> _restartListening() async {
     if (_restarting || !_wantListening || !mounted) return;
     _restarting = true;
     try {
+      // the last words of the session that ended can still arrive: let them in, then start the next one from what is written
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (!_wantListening || !mounted) return;
+      try {
+        await _speech.cancel();
+      } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      if (!_wantListening || !mounted) return;
       _micBase = _input.text.trim();
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-      if (_wantListening && mounted) await _startRecognizer();
+      await _startRecognizer();
+    } catch (_) {
+      // the watchdog tries again
     } finally {
       _restarting = false;
     }
   }
 
-  Future<void> _startRecognizer() => _speech.listen(
-        listenFor: const Duration(minutes: 30),
-        pauseFor: const Duration(minutes: 30),
-        listenOptions: SpeechListenOptions(partialResults: true, localeId: 'fr_FR'),
-        onResult: (r) {
-          if (!mounted || !_wantListening) return;
-          setState(() {
-            _input.text = _micBase.isEmpty ? r.recognizedWords : '$_micBase ${r.recognizedWords}';
-            _input.selection = TextSelection.collapsed(offset: _input.text.length);
-          });
-        },
-      );
+  Future<void> _startRecognizer() {
+    final session = ++_micSession;
+    return _speech.listen(
+      listenFor: const Duration(minutes: 30),
+      pauseFor: const Duration(minutes: 30),
+      listenOptions: SpeechListenOptions(
+          partialResults: true, localeId: 'fr_FR', cancelOnError: false, listenMode: ListenMode.dictation),
+      onResult: (r) {
+        // the words of a session that has been replaced are not written
+        if (!mounted || !_wantListening || session != _micSession) return;
+        setState(() {
+          _input.text = _micBase.isEmpty ? r.recognizedWords : '$_micBase ${r.recognizedWords}';
+          _input.selection = TextSelection.collapsed(offset: _input.text.length);
+        });
+      },
+    );
+  }
 
   Future<void> _stopListening() async {
     _wantListening = false;
+    _micWatch?.cancel();
     try {
       await _speech.stop();
     } catch (_) {}
@@ -518,6 +593,9 @@ class _BoxPageState extends State<BoxPage> {
       _spec = null;
       _preview = null;
       _parts = null;
+      _solidText = null;
+      _solid = null;
+      _solidPreview = null;
       _problems = const [];
       _error = null;
       _spent = 0;
@@ -661,6 +739,7 @@ class _BoxPageState extends State<BoxPage> {
           ),
         if (!_busy && r != null) ..._questions(context, r),
         if (_spec != null) _boxCard(context),
+        if (_solidText != null) _solidCard(context),
         if (_spent > 0)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -857,6 +936,88 @@ class _BoxPageState extends State<BoxPage> {
     );
   }
 
+  Widget _solidCard(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final r = _solid;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              ToolIcon(ToolKind.box, size: 22, color: scheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: Text(
+                      r == null || r.names.isEmpty
+                          ? 'Piece'
+                          : r.names.length == 1
+                              ? r.names.first
+                              : '${r.names.length} pieces',
+                      style: text.titleMedium)),
+            ]),
+            const SizedBox(height: 8),
+            if (_building)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 40),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else ...[
+              if (r != null && r.problems.isNotEmpty)
+                Text(r.problems.join('\n'), style: TextStyle(color: scheme.error)),
+              if (_solidPreview != null) ...[
+                GearViewer(mesh: _solidPreview!, height: 260, yaw: 0.6, pitch: 0.9),
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (var i = 0; i < r!.names.length; i++)
+                    FilledButton.tonalIcon(
+                      onPressed: () => _shareSolid(i),
+                      icon: const Icon(Icons.view_in_ar),
+                      label: Text('${r.names[i]} (STL)'),
+                    ),
+                ]),
+                if (widget.printer != null) ...[
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    onPressed: _printSolid,
+                    icon: const Icon(Icons.print),
+                    label: const Text('Imprimer sur mon imprimante 3D'),
+                  ),
+                ],
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _printSolid() {
+    final r = _solid;
+    if (r == null || r.meshes.isEmpty) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => PrintPage(
+        printer: widget.printer!,
+        title: _title,
+        parts: [for (var i = 0; i < r.meshes.length; i++) SlicePart(r.names[i], r.meshes[i].tris)],
+      ),
+    ));
+  }
+
+  Future<void> _shareSolid(int i) async {
+    final r = _solid;
+    if (r == null || i >= r.meshes.length) return;
+    String slug(String s) => s.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_').toLowerCase();
+    await shareBytes(
+      '${slug(caliperTitle(_title))}_${slug(r.names[i])}.stl',
+      writeBinaryStl(r.meshes[i], header: 'Linea piece'),
+      'model/stl',
+      text: 'Piece generee avec l\'application Linea Measure (millimetres).',
+    );
+  }
+
   void _print() {
     final p = _parts;
     if (p == null) return;
@@ -974,3 +1135,5 @@ class _BoxPageState extends State<BoxPage> {
     );
   }
 }
+
+SolidResult _buildSolidIn(String text) => buildSolid(text);

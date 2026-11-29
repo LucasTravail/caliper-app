@@ -146,6 +146,7 @@ class BoxProject {
     this.log = const [],
     this.lastReply,
     this.spec,
+    this.solid,
     this.model,
     this.spent = 0,
   });
@@ -163,6 +164,9 @@ class BoxProject {
   /// The last answer of the model (JSON text), to bring back its questions and the flat view.
   String? lastReply;
   Map<String, dynamic>? spec;
+
+  /// The free-form part (text of shapes), when the project is not a box.
+  String? solid;
   String? model;
   double spent;
 
@@ -174,6 +178,7 @@ class BoxProject {
         'log': log,
         if (lastReply != null) 'last': lastReply,
         if (spec != null) 'spec': spec,
+        if (solid != null) 'solid': solid,
         if (model != null) 'model': model,
         'spent': spent,
       };
@@ -195,6 +200,7 @@ class BoxProject {
         spec: j['spec'] == null
             ? null
             : Map<String, dynamic>.from(j['spec'] as Map),
+        solid: j['solid'] as String?,
         model: j['model'] as String?,
         spent: (j['spent'] as num?)?.toDouble() ?? 0,
       );
