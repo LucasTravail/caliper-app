@@ -62,6 +62,7 @@ class FakePrinter implements PrinterTransport {
 }
 
 void main() {
+  modelList();
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
@@ -252,5 +253,18 @@ void main() {
       expect(c.connected, isTrue);
       expect(fake.code, '12345678');
     });
+  });
+}
+
+void modelList() {
+  test('the H2 series is in the list, with the touch screen steps', () {
+    final ids = bambuModels.map((m) => m.id);
+    expect(ids, containsAll(['h2s', 'h2d', 'x1c', 'p1s', 'a1']));
+    final h2s = bambuModelById('h2s');
+    expect(h2s.label, 'H2S');
+    expect(h2s.family, BambuFamily.h2);
+    expect(h2s.touch, isTrue);
+    expect(bambuModelById('p1s').touch, isFalse);
+    expect(bambuModelById('inconnu').id, bambuModels.first.id);
   });
 }

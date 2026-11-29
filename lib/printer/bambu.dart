@@ -22,6 +22,7 @@ const List<BambuModel> bambuModels = [
   BambuModel('p1p', 'P1P', BambuFamily.p1),
   BambuModel('a1', 'A1', BambuFamily.a1),
   BambuModel('a1m', 'A1 mini', BambuFamily.a1),
+  BambuModel('h2s', 'H2S', BambuFamily.h2),
   BambuModel('h2d', 'H2D', BambuFamily.h2),
   BambuModel('p2s', 'P2S', BambuFamily.p2),
 ];
