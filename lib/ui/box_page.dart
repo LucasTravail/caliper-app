@@ -250,7 +250,11 @@ class _BoxPageState extends State<BoxPage> {
     final aiText = _solid != null && _solid!.problems.isNotEmpty
         ? '$text\n[L\'application n\'a pas pu construire ta derniere piece : ${_solid!.problems.join(' ')} Corrige le solid.]'
         : text;
+    // the field empties as soon as the message is sent (and gets its text back if the sending fails)
+    final typed = _input.text;
     setState(() {
+      _input.clear();
+      _photos.clear();
       _busy = true;
       _error = null;
       _log.add(_Bubble(true, text.isEmpty ? '(photos)' : text, photos: photos.length));
@@ -282,7 +286,13 @@ class _BoxPageState extends State<BoxPage> {
       _apply(reply);
       await _save();
     } on PlateVisionException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) {
+        setState(() {
+          _error = e.message;
+          if (_input.text.isEmpty) _input.text = typed;
+          if (_photos.isEmpty) _photos.addAll(photos);
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
