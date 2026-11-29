@@ -317,6 +317,18 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
         if (_i > 0)
           TextButton(
               onPressed: _previous, child: const Text('Mesure precedente')),
+        TextButton.icon(
+          onPressed: () {
+            setState(() {
+              _i = -1;
+              _cancelled = false;
+              _sawMove = false;
+            });
+            _request(zeroFirst: true);
+          },
+          icon: const Icon(Icons.restart_alt),
+          label: const Text('Remise a zero du Caliper'),
+        ),
       ],
     );
   }

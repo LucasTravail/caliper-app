@@ -71,6 +71,27 @@ class Cutout {
       );
 }
 
+/// A mounting tab outside the box, flat on the bottom, with a screw hole: to fix the box on a wall or a plate. [side] is the face it
+/// sticks out of (`front`, `back`, `left`, `right`); [u] is where its middle is along that face, measured like the openings (from the
+/// left edge of the face seen from outside); [w] its width along the wall, [depth] how far it sticks out, [thickness] its thickness,
+/// [hole] the diameter of the screw hole (round end, centred in it).
+class Ear {
+  const Ear(this.side, this.u,
+      {this.w = 16, this.depth = 12, this.thickness = 3, this.hole = 4.5});
+
+  final String side;
+  final double u, w, depth, thickness, hole;
+
+  Map<String, dynamic> toJson() =>
+      {'side': side, 'u': u, 'w': w, 'depth': depth, 'thickness': thickness, 'hole': hole};
+
+  factory Ear.fromJson(Map<String, dynamic> j) {
+    double d(String k, double def) => (j[k] as num?)?.toDouble() ?? def;
+    return Ear((j['side'] ?? 'left').toString(), d('u', 0),
+        w: d('w', 16), depth: d('depth', 12), thickness: d('thickness', 3), hole: d('hole', 4.5));
+  }
+}
+
 /// A screw hole of a circuit board, measured from its lower left corner (seen from above, connectors toward the front).
 class BoardHole {
   const BoardHole(this.x, this.y);
@@ -116,6 +137,7 @@ class BoxSpec {
     this.lidScrews = true,
     this.board,
     this.cutouts = const [],
+    this.ears = const [],
   });
 
   /// Inside of the box: width (X), depth (Y), height (Z, floor to lid).
@@ -128,6 +150,9 @@ class BoxSpec {
   final bool lidScrews;
   final Board? board;
   final List<Cutout> cutouts;
+
+  /// Mounting tabs outside the box.
+  final List<Ear> ears;
 
   double get outerWidth => width + 2 * wall;
   double get outerDepth => depth + 2 * wall;
@@ -187,6 +212,41 @@ class BoxSpec {
     for (final c in cutouts) {
       final e = _cutoutProblem(c);
       if (e != null) out.add(e);
+    }
+    out.addAll(_earProblems());
+    return out;
+  }
+
+  /// Length of the face a tab sticks out of (along u).
+  double _earFace(String side) =>
+      side == 'front' || side == 'back' ? outerWidth : outerDepth;
+
+  List<String> _earProblems() {
+    final out = <String>[];
+    if (ears.length > 8) out.add('Trop de pattes de fixation (8 au maximum).');
+    for (final e in ears) {
+      if (!const ['front', 'back', 'left', 'right'].contains(e.side)) {
+        out.add('Face inconnue pour une patte de fixation.');
+        continue;
+      }
+      if (e.w < 8 || e.w > 40) out.add('Une patte doit faire entre 8 et 40 mm de large.');
+      if (e.hole < 2 || e.hole > e.w - 4) out.add('Le trou d\'une patte est trop grand ou trop petit pour sa largeur.');
+      if (e.depth < e.w / 2 + 2 || e.depth > 40) {
+        out.add('Une patte doit depasser de la boite d\'au moins ${(e.w / 2 + 2).toStringAsFixed(0)} mm et d\'au plus 40 mm.');
+      }
+      if (e.thickness < 2 || e.thickness > 8) out.add('L\'epaisseur d\'une patte doit etre entre 2 et 8 mm.');
+      if (e.u - e.w / 2 < 0 || e.u + e.w / 2 > _earFace(e.side)) {
+        out.add('Une patte depasse du bord de la face ${e.side}.');
+      }
+    }
+    // two tabs on the same face must not touch
+    for (var i = 0; i < ears.length; i++) {
+      for (var k = i + 1; k < ears.length; k++) {
+        final a = ears[i], b = ears[k];
+        if (a.side == b.side && (a.u - b.u).abs() < (a.w + b.w) / 2 + 1) {
+          out.add('Deux pattes se touchent sur la face ${a.side}.');
+        }
+      }
     }
     return out;
   }
@@ -248,6 +308,7 @@ class BoxSpec {
             ],
           },
         'cutouts': [for (final c in cutouts) c.toJson()],
+        'ears': [for (final e in ears) e.toJson()],
       };
 
   factory BoxSpec.fromJson(Map<String, dynamic> j) {
@@ -281,6 +342,10 @@ class BoxSpec {
       fixing: fixingByName(j['fixing'] as String?),
       lidScrews: j['lid_screws'] != false,
       board: board,
+      ears: [
+        for (final e in (j['ears'] as List? ?? const []))
+          if (e is Map<String, dynamic>) Ear.fromJson(e)
+      ],
       cutouts: [
         for (final c in (j['cutouts'] as List? ?? const []))
           Cutout.fromJson(c as Map<String, dynamic>)
@@ -384,6 +449,37 @@ List<Offset> _cutPolygon(Cutout c, double cu, double cv) => c.round
     ? circlePolygon(cu, cv, math.min(c.w, c.h) / 2, 28)
     : _rect(cu - c.w / 2, cv - c.h / 2, cu + c.w / 2, cv + c.h / 2);
 
+/// The outline of a tab in the plan of the box (X to the right, Y to the back): a strip that starts one millimetre inside the wall,
+/// with a round end. Its middle is at [u] along the face as seen from outside.
+List<Offset> _earOutline(Ear e, double wo, double dp) {
+  // local frame: a along the wall, o outward from the wall (negative = inside the wall)
+  final pts = <(double, double)>[
+    (-e.w / 2, -1),
+    (e.w / 2, -1),
+    (e.w / 2, e.depth - e.w / 2),
+    for (var i = 1; i < 12; i++)
+      (e.w / 2 * math.cos(math.pi * i / 12), e.depth - e.w / 2 + e.w / 2 * math.sin(math.pi * i / 12)),
+    (-e.w / 2, e.depth - e.w / 2),
+  ];
+  Offset at(double a, double o) => switch (e.side) {
+        'front' => Offset(e.u + a, -o),
+        'back' => Offset(wo - e.u + a, dp + o),
+        'left' => Offset(-o, dp - e.u + a),
+        _ => Offset(wo + o, e.u + a),
+      };
+  return [for (final p in pts) at(p.$1, p.$2)];
+}
+
+Offset _earHole(Ear e, double wo, double dp) {
+  final o = e.depth - e.w / 2; // the centre of the round end
+  return switch (e.side) {
+    'front' => Offset(e.u, -o),
+    'back' => Offset(wo - e.u, dp + o),
+    'left' => Offset(-o, dp - e.u),
+    _ => Offset(wo + o, e.u),
+  };
+}
+
 /// Builds the base and the lid of [s]. Throws [StateError] if [BoxSpec.problems] is not empty.
 BoxParts buildBox(BoxSpec s) {
   final p = s.problems();
@@ -466,6 +562,12 @@ BoxParts buildBox(BoxSpec s) {
       base.addAll(_post(Offset(ox + h.x, oy + h.y), dia, fl, b.standoff,
           holeDia: b.holeScrew.tap, depth: math.min(b.standoff, 6)));
     }
+  }
+
+  // the mounting tabs: flat on the bottom, each with its screw hole
+  for (final e in s.ears) {
+    final c = _earHole(e, wo, dp);
+    base.add(_flat(_earOutline(e, wo, dp), 0, e.thickness, [circlePolygon(c.dx, c.dy, e.hole / 2, 24)]));
   }
 
   // the lid: a plate with the corner holes and its own openings

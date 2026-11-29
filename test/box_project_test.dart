@@ -6,6 +6,7 @@ import 'package:caliper_app/ble/caliper_client.dart';
 import 'package:caliper_app/models/box_project.dart';
 import 'package:caliper_app/ui/board_schematic.dart';
 import 'package:caliper_app/ui/box_page.dart';
+import 'package:caliper_app/ui/figure_diagram.dart';
 import 'package:caliper_app/ui/library_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -119,6 +120,7 @@ Future<void> _open(WidgetTester tester, Widget page) async {
 
 void main() {
   growingField();
+  figureAndResetTests();
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({'anthropic_api_key': 'sk-ant-test'});
@@ -229,7 +231,7 @@ void main() {
     expect((await BoxProjectStore.load()).single.name, 'Mon projet');
   });
 
-  testWidgets('the flat view shows every dimension as a lettered cote, and photos can be asked for',
+  testWidgets('the flat view shows the cotes without a lettered list, and photos can be asked for',
       (tester) async {
     final client = CaliperClient();
     addTearDown(client.dispose);
@@ -242,8 +244,9 @@ void main() {
 
     expect(find.text('3 cotes a mesurer'), findsOneWidget);
     expect(find.byType(BoardSchematic), findsOneWidget);
+    // no lettered list any more: just the drawing and the button
     for (final l in ['A', 'B', 'C']) {
-      expect(find.text(l), findsOneWidget);
+      expect(find.text(l), findsNothing);
     }
     expect(find.text('Mesurer les 3 cotes avec le Caliper'), findsOneWidget);
     expect(find.text('Photo du dessous de la carte, a plat.'), findsOneWidget);
@@ -322,5 +325,35 @@ void growingField() {
     await tester.pumpAndSettle();
     expect(tester.getSize(field).height, closeTo(one, 1));
     expect(h(), greaterThan(0));
+  });
+}
+
+void figureAndResetTests() {
+  testWidgets('a measure without an arrow gets a drawn figure and the jaws to use', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: FigureDiagram(
+                figure: const MeasureFigure('diameter', 'hole', 'inner'), letter: 'A'))));
+    expect(find.textContaining('Petits becs'), findsOneWidget);
+    expect(FigureDiagram.drawingOf(const MeasureFigure('diameter', 'hole', 'inner')), 'hole');
+    expect(FigureDiagram.drawingOf(const MeasureFigure('height', 'connector', 'outer')), 'side');
+    expect(FigureDiagram.drawingOf(null), 'generic');
+  });
+
+  testWidgets('the reset button empties the conversation after a confirmation', (tester) async {
+    final client = CaliperClient();
+    addTearDown(client.dispose);
+    await _open(tester, BoxPage(client: client, network: _fake(() => _reply())));
+    await tester.tap(find.text('Une boite pour un ESP32 DevKit'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Envoyer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mesurer les 3 cotes avec le Caliper'), findsOneWidget);
+    await tester.tap(find.byTooltip('Remise a zero'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remettre a zero'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mesurer les 3 cotes avec le Caliper'), findsNothing);
+    expect(find.text('Une boite pour un ESP32 DevKit'), findsOneWidget);
   });
 }

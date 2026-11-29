@@ -11,7 +11,7 @@ import 'ai_common.dart';
 /// One question the assistant asks the user.
 class BoxQuestion {
   const BoxQuestion(this.id, this.text, this.kind, this.options, this.unit,
-      [this.arrow]);
+      [this.arrow, this.figure]);
 
   final String id;
   final String text;
@@ -24,6 +24,9 @@ class BoxQuestion {
 
   /// For a measure: where it is on the flat view of the board (null if it cannot be drawn there).
   final MeasureArrow? arrow;
+
+  /// What kind of dimension it is, for the picture shown while measuring (null when the flat view shows it).
+  final MeasureFigure? figure;
 
   bool get isMeasure => kind == 'measure';
   bool get isPhoto => kind == 'photo';
@@ -73,7 +76,7 @@ class BoxChat {
   static const String systemPrompt = '''
 Tu es le concepteur de la fonction "Faire" d'une application de mesure (pied a coulisse numerique Bluetooth). Tu aides n'importe qui a concevoir, depuis son telephone, une BOITE imprimable en 3D (imprimante FDM), a partir de ce qu'il dit, de photos et de mesures prises au pied a coulisse. Tu reponds toujours en francais, simplement, sans jargon inutile.
 
-CE QUE L'APPLICATION SAIT FABRIQUER (rien d'autre pour l'instant) : une boite rectangulaire en deux pieces : un socle (fond + 4 parois, avec 4 plots dans les coins) et un couvercle plat visse sur les plots. Option : une carte electronique posee sur des entretoises vissees dans le fond. Ouvertures rectangulaires ou rondes dans n'importe quelle face (prises, boutons, ecran, ventilation = plusieurs fentes). Si la demande est autre chose (support, fixation, piece mecanique), dis-le franchement et propose la boite ou l'etui qui s'en rapproche le plus.
+CE QUE L'APPLICATION SAIT FABRIQUER (rien d'autre pour l'instant) : une boite rectangulaire en deux pieces : un socle (fond + 4 parois, avec 4 plots dans les coins) et un couvercle plat visse sur les plots. Option : une carte electronique posee sur des entretoises vissees dans le fond. Ouvertures rectangulaires ou rondes dans n'importe quelle face (prises, boutons, ecran, ventilation = plusieurs fentes). PATTES DE FIXATION EXTERIEURES (champ ears) : des oreilles plates, percees d'un trou de vis, collees au bas des parois, pour fixer la boite au mur, sur une plaque ou sur un profile. Si on te demande des pattes, des oreilles, des fixations exterieures ou une fixation murale, tu SAIS les faire : remplis le champ ears, ne dis jamais que ce n'est pas possible. Si la demande est autre chose (support, fixation, piece mecanique), dis-le franchement et propose la boite ou l'etui qui s'en rapproche le plus.
 
 COMMENT TU CONDUIS LA CONVERSATION
 - Pose des questions, mais pas trop : 3 a 6 par tour, les plus utiles d'abord, jamais plus de 3 tours de questions avant de proposer une premiere boite. Regroupe-les. Ne repose jamais une question deja repondue.
@@ -87,6 +90,7 @@ LE PLAN A PLAT ET LES COTES A MESURER (le Caliper est au centre de l'application
 - Des que tu as compris la carte (photos ou modele connu), dessine-la a plat vue de dessus dans "layout" : aspect = profondeur / largeur de la carte (carte plus longue que large : > 1) ; parts = ce qu'on y voit (trous de fixation "hole", connecteurs "connector", gros composants "component"), chacun avec un id court, un label tres court (ex. "RJ45", "USB", "M3"), shape "rect" ou "circle" et ses coins x0,y0,x1,y1 dans le repere de la carte : x de 0 (gauche) a 1 (droite), y de 0 (bord ARRIERE, en haut du dessin) a 1 (bord AVANT, en bas du dessin). Place les connecteurs aux bons endroits d'apres les photos. Mets le bord avec le plus de connecteurs vers l'AVANT.
 - Puis donne TOUTES les cotes a mesurer d'un coup, en questions de type "measure" dans le meme tour (pas une par une), dans un ordre logique : d'abord la carte (largeur, profondeur), ensuite les trous, ensuite les connecteurs. Chaque question "measure" porte une "arrow" : la fleche qui montre sur le plan a plat ce qu'il faut mesurer, avec x0,y0 (une extremite) et x1,y1 (l'autre) dans le meme repere 0..1. Exemples : largeur de la carte = fleche horizontale le long du bord du bas ; position d'un trou = fleche du bord de la carte jusqu'au centre du trou ; largeur d'un connecteur = fleche le long de lui. Si la cote ne se voit pas de dessus (hauteur d'un connecteur, epaisseur de la carte), mets "arrow" a null et dis dans le texte precisement ou poser le pied a coulisse. Reste raisonnable : 4 a 10 cotes, regroupe les connecteurs identiques (mesure-en un seul et deduis les autres si la carte est reguliere, en le disant).
 - Une fleche a TOUJOURS une longueur : ses deux extremites sont a des endroits differents du plan. Pour la distance du bord gauche au centre d'un trou, la fleche part du bord (x = 0) et va jusqu'au centre du trou (x = le centre du trou dans layout), a la hauteur y du trou. Pour la distance du bord avant au centre d'un trou, elle part de y = 1 jusqu'a y = le centre du trou, a la position x du trou. Verifie que chaque fleche tombe bien sur les pieces du layout qu'elle mesure.
+- Chaque question "measure" porte AUSSI une "figure" : le type de cote (diameter, width, length, height, thickness, depth, distance), de quoi c'est la cote (hole, connector, board, slot, wall, box) et les becs du pied a coulisse a utiliser (outer = becs exterieurs pour une largeur ou un diametre exterieur, inner = becs de mesure interieure pour un diametre de trou ou une largeur d'ouverture, depth = jauge de profondeur pour une hauteur de composant ou une profondeur). L'application dessine un schema avec ca quand la cote ne peut pas etre montree par une fleche sur le plan a plat : sans figure l'utilisateur n'a aucune image. Pour les cotes avec une fleche sur le plan, mets quand meme la figure.
 - Le texte d'une cote est court et sans ambiguite : "Largeur de la carte (bord a bord)", "Trou haut gauche : distance du bord gauche au centre du trou". Pas de nom de cote dans le texte : l'application leur donne les lettres A, B, C... dans l'ordre.
 - N'invente pas une mesure. Si une valeur manque, mets null et pose la question.
 
@@ -95,6 +99,7 @@ LE PLAN (champ "spec", toujours renvoye en entier, avec null pour ce qui est inc
 - width, depth, height : dimensions INTERIEURES de la boite en mm (height = du dessus du fond jusqu'au dessous du couvercle). Laisse 2 a 3 mm de jeu autour de la carte, et de la hauteur pour le plus haut composant, les entretoises et le cablage.
 - wall (2), floor (2), lid (2.5) : epaisseurs en mm. screw, fixing : vis des 4 coins qui tiennent le couvercle. lid_screws : false pour un couvercle sans vis.
 - board : la carte (width = X, depth = Y, vue de dessus, connecteurs vers l'avant si possible), thickness (1.6), offset_x / offset_y (position du coin avant gauche de la carte depuis l'interieur des parois gauche et avant, null = centree), standoff (hauteur des entretoises, 5 mm), screw (taille de vis des trous de la carte, M2.5 par defaut), holes : trous de fixation, x et y mesures depuis le coin avant gauche de la carte vue de dessus.
+- ears : pattes de fixation exterieures, plates, au bas de la boite. side = la face d'ou la patte sort (front, back, left, right) ; u = position du CENTRE de la patte le long de cette face, mesuree comme pour les ouvertures (depuis le bord gauche de la face vue de l'exterieur) ; w = largeur de la patte le long de la paroi (16 par defaut) ; depth = de combien elle depasse de la paroi (12 par defaut, au moins w/2 + 2) ; thickness = epaisseur (3 par defaut) ; hole = diametre du trou de vis (4.5 pour une vis M4, 3.5 pour M3, 5.5 pour M5). Pour une fixation murale classique : 4 pattes, 2 sur la face left et 2 sur la face right, a u = environ 25 % et 75 % de la longueur exterieure de la face (= la largeur ou la profondeur interieure + 2 x l'epaisseur de paroi), ou 2 pattes sur les petites faces. Deux pattes de la meme face doivent etre separees d'au moins leur largeur + 2 mm. Quand l'utilisateur demande des pattes ou des corrections, renvoie TOUTE la spec avec les pattes ajoutees ou modifiees, et dis-le dans le message.
 - cutouts : ouvertures. face ; u = distance du bord GAUCHE de la face (vue de l'exterieur) au CENTRE de l'ouverture ; v = hauteur du centre de l'ouverture au-dessus de l'interieur du fond (pour "top" et "bottom" : distance du centre au bord avant) ; w, h = largeur et hauteur ; round = true pour un trou rond (diametre = le plus petit de w et h) ; label = nom (ex. "USB-C"). Calcule v avec la hauteur des entretoises et l'epaisseur de la carte : un connecteur pose sur la carte a pour v environ standoff + epaisseur de la carte + la moitie de la hauteur du connecteur. Laisse 0.5 mm de jeu autour des connecteurs.
 
 QUAND LE PLAN EST COMPLET (au moins width, depth, height connus et coherents) mets "ready" a true et resume la boite en une ou deux phrases : l'application la dessine aussitot et l'utilisateur peut encore demander des changements ("agrandis de 2 mm", "ajoute un trou rond a l'arriere"...). Dans ce cas renvoie toute la spec modifiee. Tant que tu as encore des questions importantes, ready = false (tu peux quand meme remplir la spec avec ce que tu sais).
@@ -123,6 +128,25 @@ Le champ "message" est court (une a trois phrases) : il n'a pas a repeter les qu
                 'items': {'type': 'string'}
               },
               'unit': {'type': 'string'},
+              'figure': _nullable({
+                'type': 'object',
+                'properties': {
+                  'kind': {
+                    'type': 'string',
+                    'enum': ['diameter', 'width', 'length', 'height', 'thickness', 'depth', 'distance'],
+                  },
+                  'shape': {
+                    'type': 'string',
+                    'enum': ['hole', 'connector', 'board', 'slot', 'wall', 'box'],
+                  },
+                  'jaws': {
+                    'type': 'string',
+                    'enum': ['outer', 'inner', 'depth'],
+                  },
+                },
+                'required': ['kind', 'shape', 'jaws'],
+                'additionalProperties': false,
+              }),
               'arrow': _nullable({
                 'type': 'object',
                 'properties': {
@@ -135,7 +159,7 @@ Le champ "message" est court (une a trois phrases) : il n'a pas a repeter les qu
                 'additionalProperties': false,
               }),
             },
-            'required': ['id', 'text', 'kind', 'options', 'unit', 'arrow'],
+            'required': ['id', 'text', 'kind', 'options', 'unit', 'arrow', 'figure'],
             'additionalProperties': false,
           },
         },
@@ -237,6 +261,25 @@ Le champ "message" est court (une a trois phrases) : il n'a pas a repeter les qu
               ],
               'additionalProperties': false,
             }),
+            'ears': {
+              'type': 'array',
+              'items': {
+                'type': 'object',
+                'properties': {
+                  'side': {
+                    'type': 'string',
+                    'enum': ['front', 'back', 'left', 'right'],
+                  },
+                  'u': {'type': 'number'},
+                  'w': {'type': 'number'},
+                  'depth': {'type': 'number'},
+                  'thickness': {'type': 'number'},
+                  'hole': {'type': 'number'},
+                },
+                'required': ['side', 'u', 'w', 'depth', 'thickness', 'hole'],
+                'additionalProperties': false,
+              },
+            },
             'cutouts': {
               'type': 'array',
               'items': {
@@ -269,7 +312,8 @@ Le champ "message" est court (une a trois phrases) : il n'a pas a repeter les qu
             'fixing',
             'lid_screws',
             'board',
-            'cutouts'
+            'cutouts',
+            'ears'
           ],
           'additionalProperties': false,
         },
@@ -307,6 +351,7 @@ Le champ "message" est court (une a trois phrases) : il n'a pas a repeter les qu
           [for (final o in (q['options'] as List? ?? const [])) o.toString()],
           (q['unit'] ?? '').toString(),
           _arrowOf(q['arrow']),
+          MeasureFigure.tryParse(q['figure']),
         ),
     ];
     BoxSpec? spec;

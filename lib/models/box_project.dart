@@ -33,6 +33,21 @@ class BoardPart {
   }
 }
 
+/// What a dimension is, so that a picture of it can be drawn when it cannot be shown on the flat view of the board: the kind of
+/// dimension (`diameter`, `width`, `length`, `height`, `thickness`, `depth`, `distance`), what it is the dimension of (`hole`,
+/// `connector`, `board`, `slot`, `wall`, `box`) and which jaws of the caliper to use (`outer`, `inner`, `depth`).
+class MeasureFigure {
+  const MeasureFigure(this.kind, this.shape, this.jaws);
+  final String kind, shape, jaws;
+
+  static MeasureFigure? tryParse(Object? j) {
+    if (j is! Map) return null;
+    final k = '${j['kind'] ?? ''}', s = '${j['shape'] ?? ''}', w = '${j['jaws'] ?? ''}';
+    if (k.isEmpty) return null;
+    return MeasureFigure(k, s.isEmpty ? 'box' : s, w.isEmpty ? 'outer' : w);
+  }
+}
+
 /// A dimension to measure, drawn as an arrow on the flat view.
 class MeasureArrow {
   const MeasureArrow(this.a, this.b);

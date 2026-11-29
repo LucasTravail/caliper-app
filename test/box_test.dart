@@ -30,6 +30,7 @@ bool _hasVertex(GearMesh m, double x, double y, double z) {
 const _plain = BoxSpec(width: 60, depth: 40, height: 25, lidScrews: false);
 
 void main() {
+  earTests();
   boardAndPosts();
   test('a plain box has the volume of its floor and four walls', () {
     final p = buildBox(_plain);
@@ -177,5 +178,69 @@ void boardAndPosts() {
         lidScrews: false,
         board: Board(width: 50, depth: 30));
     expect(noPosts.problems(), isEmpty);
+  });
+}
+
+void earTests() {
+  const base = BoxSpec(width: 60, depth: 40, height: 25, lidScrews: false);
+
+  test('a mounting tab adds a flat plate with a hole, on each of the four faces', () {
+    final plain = _volume(buildBox(base).base);
+    for (final side in ['front', 'back', 'left', 'right']) {
+      final s = BoxSpec(
+          width: 60, depth: 40, height: 25, lidScrews: false, ears: [Ear(side, 20)]);
+      expect(s.problems(), isEmpty, reason: side);
+      final added = _volume(buildBox(s).base) - plain;
+      // strip 16 x 5 (one millimetre of it inside the wall), round end of radius 8, less the hole of 4.5, 3 mm thick
+      const area = 16 * 5 + 3.14159 * 64 / 2 - 3.14159 * 2.25 * 2.25;
+      expect(added, closeTo(area * 3, area * 3 * 0.04), reason: side);
+    }
+  });
+
+  test('the hole of a tab is where the face says, seen from outside', () {
+    const wo = 64.0, dp = 44.0;
+    BoxSpec one(String side) =>
+        BoxSpec(width: 60, depth: 40, height: 25, lidScrews: false, ears: [Ear(side, 20)]);
+    // the round end is 12 - 8 = 4 mm out of the wall: the hole is centred there, a vertex of its outline is 2.25 mm to the side
+    expect(_hasVertex(buildBox(one('front')).base, 22.25, -4, 0), isTrue);
+    expect(_hasVertex(buildBox(one('back')).base, wo - 20 + 2.25, dp + 4, 0), isTrue);
+    expect(_hasVertex(buildBox(one('left')).base, -4 + 2.25, dp - 20, 0), isTrue);
+    expect(_hasVertex(buildBox(one('right')).base, wo + 4 + 2.25, 20, 0), isTrue);
+  });
+
+  test('four tabs, two on each long side, make a wall mount', () {
+    final s = BoxSpec(width: 60, depth: 40, height: 25, ears: [
+      const Ear('left', 11),
+      const Ear('left', 33),
+      const Ear('right', 11),
+      const Ear('right', 33),
+    ]);
+    expect(s.problems(), isEmpty);
+    expect(buildBox(s).base.count, greaterThan(buildBox(const BoxSpec(width: 60, depth: 40, height: 25)).base.count));
+  });
+
+  test('tabs that do not work are refused with the reason', () {
+    List<String> p(List<Ear> e) =>
+        BoxSpec(width: 60, depth: 40, height: 25, ears: e).problems();
+    expect(p([const Ear('top', 20)]), isNotEmpty);
+    expect(p([const Ear('front', 3)]).join(' '), contains('bord de la face'));
+    expect(p([const Ear('front', 20, w: 4)]).join(' '), contains('entre 8 et 40'));
+    expect(p([const Ear('front', 20, hole: 14)]).join(' '), contains('trou'));
+    expect(p([const Ear('front', 20, depth: 6)]).join(' '), contains('depasser'));
+    expect(p([const Ear('front', 20, thickness: 12)]).join(' '), contains('epaisseur'));
+    expect(p([const Ear('front', 20), const Ear('front', 30)]).join(' '), contains('se touchent'));
+    expect(p([const Ear('front', 20), const Ear('back', 20)]), isEmpty); // different faces
+    expect(p([for (var i = 0; i < 9; i++) Ear('front', 10.0 + i * 0.1)]).join(' '), contains('Trop de pattes'));
+  });
+
+  test('tabs are saved with the box', () {
+    const s = BoxSpec(width: 60, depth: 40, height: 25, ears: [Ear('left', 11, w: 20, depth: 15, thickness: 4, hole: 5)]);
+    final back = BoxSpec.fromJson(s.toJson());
+    expect(back.ears.single.side, 'left');
+    expect(back.ears.single.w, 20);
+    expect(back.ears.single.hole, 5);
+    expect(back.toJson(), s.toJson());
+    // a box saved before the tabs existed has none
+    expect(BoxSpec.fromJson({'width': 60, 'depth': 40, 'height': 25}).ears, isEmpty);
   });
 }

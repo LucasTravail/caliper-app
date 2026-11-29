@@ -17,6 +17,7 @@ import '../printer/slicer.dart' show SlicePart;
 import 'ai_model_picker.dart';
 import 'board_schematic.dart';
 import 'connection_chip.dart';
+import 'figure_diagram.dart';
 import 'gear_details.dart' show shareBytes;
 import 'gear_widgets.dart' show GearViewer;
 import 'guided_measure.dart';
@@ -430,18 +431,12 @@ class _BoxPageState extends State<BoxPage> {
                   letter: String.fromCharCode(65 + i),
                   title: qs[i].text,
                   how: qs[i].arrow == null
-                      ? 'Cette cote ne se voit pas sur le plan : suivez le texte.'
+                      ? 'Mesurez la cote du dessin.'
                       : 'Mesurez la fleche bleue du plan.',
                   diagram: (ctx) => layout != null && qs[i].arrow != null
                       ? BoardSchematic(
                           layout: layout, arrows: arrows, current: i, height: 230)
-                      : SizedBox(
-                          height: 110,
-                          child: Center(
-                              child: ToolIcon(ToolKind.box,
-                                  size: 64,
-                                  color: Theme.of(ctx).colorScheme.primary)),
-                        ),
+                      : FigureDiagram(figure: qs[i].figure, letter: String.fromCharCode(65 + i)),
                 ),
             ],
             onDone: (v) => Navigator.of(c).pop(v),
@@ -462,6 +457,41 @@ class _BoxPageState extends State<BoxPage> {
 
   // ---- screen ----
 
+  Future<void> _resetAll() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Remise a zero'),
+        content: const Text('Effacer cette conversation et repartir de zero ? Ce qui est dans Ma bibliotheque reste.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Remettre a zero')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    for (final c in _answers.values) {
+      c.dispose();
+    }
+    setState(() {
+      _answers.clear();
+      _picked.clear();
+      _photos.clear();
+      _log.clear();
+      _history.clear();
+      _input.clear();
+      _name.clear();
+      _reply = null;
+      _spec = null;
+      _preview = null;
+      _parts = null;
+      _problems = const [];
+      _error = null;
+      _spent = 0;
+      _projectId = DateTime.now().microsecondsSinceEpoch.toString();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -475,6 +505,11 @@ class _BoxPageState extends State<BoxPage> {
             tooltip: 'Enregistrer dans Ma bibliotheque',
             onPressed: () => _save(say: true),
             icon: const Icon(Icons.bookmark_add_outlined),
+          ),
+          IconButton(
+            tooltip: 'Remise a zero',
+            onPressed: _log.isEmpty && _reply == null ? null : _resetAll,
+            icon: const Icon(Icons.restart_alt),
           ),
           ConnectionChip(client: widget.client),
         ],
@@ -638,10 +673,8 @@ class _BoxPageState extends State<BoxPage> {
   List<Widget> _questions(BuildContext context, BoxReply r) {
     if (r.questions.isEmpty) return const [];
     final text = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
     final layout = r.layout;
     final measures = _measureQuestions;
-    var letter = 0;
     return [
       if (layout != null && measures.isNotEmpty)
         Card(
@@ -665,23 +698,8 @@ class _BoxPageState extends State<BoxPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final q in r.questions) ...[
-                if (q.isMeasure)
-                  Row(children: [
-                    CircleAvatar(
-                      radius: 12,
-                      backgroundColor: scheme.primary,
-                      child: Text(String.fromCharCode(65 + letter++),
-                          style: TextStyle(
-                              color: scheme.onPrimary,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13)),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(q.text, style: text.titleSmall)),
-                  ])
-                else
-                  Text(q.text, style: text.titleSmall),
+              for (final q in r.questions.where((q) => !q.isMeasure)) ...[
+                Text(q.text, style: text.titleSmall),
                 const SizedBox(height: 6),
                 if (q.isPhoto)
                   OutlinedButton.icon(
