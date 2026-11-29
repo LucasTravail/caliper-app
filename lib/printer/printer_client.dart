@@ -160,6 +160,9 @@ class PrinterClient extends ChangeNotifier {
   /// Why the printer refused the last command, if it said (its own words).
   String? lastRefusal;
 
+  /// Every field name this printer has sent in its reports (what it knows how to say).
+  final Set<String> reportKeys = {};
+
   /// The last exchanges about a command (what was sent, what the printer answered), for the technical details.
   final List<String> exchanges = [];
 
@@ -220,9 +223,17 @@ class PrinterClient extends ChangeNotifier {
     _set(PrinterLink.connected);
   }
 
+  var _logged = 0;
+
   void _onReport(String raw) {
+    if (kDebugMode) {
+      // the first full state is logged whole (it shows what this printer reports), the next ones shortened
+      final limit = _logged++ < 2 ? 30000 : 500;
+      debugPrint('[printer] <- ${raw.length > limit ? '${raw.substring(0, limit)}...' : raw}');
+    }
     final part = PrinterStatus.printPart(raw);
     if (part == null) return;
+    reportKeys.addAll(part.keys);
     status = status.merged(part);
     // answers to commands, and errors, are kept to be shown if a print does not start
     final cmd = part['command'];
@@ -269,6 +280,7 @@ class PrinterClient extends ChangeNotifier {
   void send(String message) {
     final p = printer;
     if (p == null || !connected) return;
+    if (kDebugMode) debugPrint('[printer] -> ${message.length > 900 ? message.substring(0, 900) : message}');
     _t?.publish(requestTopic(p.serial.trim()), message);
   }
 

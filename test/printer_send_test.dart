@@ -28,6 +28,9 @@ class FakeFtp {
   final received = BytesBuilder();
   String? storedName;
 
+  /// The files on its SD card, with their sizes.
+  final files = <String, int>{'linea_old.gcode.3mf': 1234, 'Metadata.txt': 10};
+
   int get port => server.port;
 
   Future<void> start() async {
@@ -59,11 +62,23 @@ class FakeFtp {
             storedName = line.substring(5);
             say('150 Ok to send data');
             final data = await dataServer!.first;
+            var n = 0;
             await for (final chunk in data) {
               received.add(chunk);
+              n += chunk.length;
             }
+            files[storedName!] = n;
             await dataServer.close();
             say('226 Transfer complete');
+          case 'LIST':
+            say('150 Here comes the listing');
+            final data = await dataServer!.first;
+            data.write([for (final e in files.entries) '-rw-r--r-- 1 ftp ftp ${e.value} Jan 01 00:00 ${e.key}'].join('\r\n') + '\r\n');
+            await data.close();
+            await dataServer.close();
+            say('226 Directory send OK');
+          case 'DELE':
+            say(files.remove(line.substring(5)) != null ? '250 Deleted' : '550 No such file');
           case 'QUIT':
             say('221 Bye');
             await c.close();

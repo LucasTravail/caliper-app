@@ -69,6 +69,7 @@ Future<void> _confirm(WidgetTester tester) async {
 }
 
 void main() {
+  sendOnlyTests();
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
@@ -339,5 +340,61 @@ void main() {
     expect(find.textContaining('Decoupage impossible pour ce test'), findsOneWidget);
     await _scrollToPrint(tester);
     expect(_printButton, findsOneWidget);
+  });
+}
+
+void sendOnlyTests() {
+  testWidgets('send without starting: the file goes, nothing is launched, then it can be started', (tester) async {
+    final ftp = FakeFtp();
+    await tester.runAsync(ftp.start);
+    addTearDown(() => tester.runAsync(ftp.stop));
+    final fake = FakePrinter(start: 'run', ams: true);
+    final c = await _connected(fake);
+    addTearDown(c.dispose);
+    await _open(
+        tester,
+        PrintPage(
+            printer: c,
+            parts: _parts,
+            title: 'Boitier switch',
+            slicer: _sliceNow,
+            uploader: FtpsUploader(secure: false, port: ftp.port)));
+    final sendOnly = find.text('Envoyer a l\'imprimante (sans lancer)');
+    await tester.scrollUntilVisible(sendOnly, 300, scrollable: find.byType(Scrollable).first);
+    await tester.tap(sendOnly);
+    await tester.pump();
+    // no last-go dialog: nothing physical happens
+    expect(find.text('Lancer l\'impression ?'), findsNothing);
+    await _network(tester);
+
+    expect(ftp.storedName, 'linea_boitier_switch.gcode.3mf');
+    expect(find.text('Fichier envoye'), findsOneWidget);
+    expect(find.textContaining('rien n\'a ete lance'), findsOneWidget);
+    expect(find.textContaining('Fichiers > carte SD'), findsOneWidget);
+    // the printer was not told to start
+    expect(fake.published.values.any((m) => m.contains('project_file')), isFalse);
+
+    // starting it afterwards asks for the last go, then sends the start command for the same file
+    await tester.tap(find.text('Lancer l\'impression maintenant'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lancer l\'impression ?'), findsOneWidget);
+    await _confirm(tester);
+    await _network(tester, 300);
+    final cmd = (jsonDecode(fake.published['device/094000000000000/request']!) as Map)['print'] as Map;
+    expect(cmd['command'], 'project_file');
+    expect(cmd['url'], 'file:///sdcard/linea_boitier_switch.gcode.3mf');
+    expect(find.text('Prepare l\'impression'), findsOneWidget);
+    // the file was sent once, not again
+    expect(ftp.commands.where((l) => l.startsWith('STOR')).length, 1);
+  });
+
+  testWidgets('both choices are offered, and both wait for a connected printer', (tester) async {
+    final c = PrinterClient(transport: () => FakePrinter());
+    addTearDown(c.dispose);
+    await _open(tester, PrintPage(printer: c, parts: _parts, title: 't', slicer: _sliceNow));
+    final sendOnly = find.text('Envoyer a l\'imprimante (sans lancer)');
+    await tester.scrollUntilVisible(sendOnly, 300, scrollable: find.byType(Scrollable).first);
+    final btn = tester.widget<OutlinedButton>(find.ancestor(of: sendOnly, matching: find.byType(OutlinedButton)));
+    expect(btn.onPressed, isNull);
   });
 }

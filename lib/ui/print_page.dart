@@ -51,7 +51,7 @@ void _worker((SendPort, List<SlicePart>, SliceSettings) job) {
   }
 }
 
-enum _Phase { settings, slicing, sending, starting, printing, notStarted, failed }
+enum _Phase { settings, slicing, sending, starting, printing, notStarted, failed, sent }
 
 /// The colours offered when the filament is not read from the AMS.
 const List<(String, String)> _swatches = [
@@ -118,6 +118,8 @@ class _PrintPageState extends State<PrintPage> {
 
   double _progress = 0;
   Uint8List? _package;
+  SliceResult? _lastResult;
+  bool _wantStart = true; // the last request was a print (true) or only a transfer (false)
   String? _fileName;
   String? _error;
   int _sent = 0, _total = 1;
@@ -220,7 +222,9 @@ class _PrintPageState extends State<PrintPage> {
 
   // ---- the print ----
 
-  Future<void> _print() async {
+  /// Cuts the part, then sends it. [start] false only puts the file on the printer's SD card; true also starts it.
+  Future<void> _print({required bool start}) async {
+    _wantStart = start;
     final settings = _current;
     setState(() {
       _phase = _Phase.slicing;
@@ -253,14 +257,18 @@ class _PrintPageState extends State<PrintPage> {
       infoIdx: _tray?.infoIdx ?? '',
     );
     _package = pkg;
+    _lastResult = r;
     _fileName = printFileName(widget.title);
 
-    final go = await _confirm(r);
-    if (go != true || !mounted) {
-      if (mounted) setState(() => _phase = _Phase.settings);
-      return;
+    // a print asks for a last go; only sending the file touches nothing on the printer
+    if (start) {
+      final go = await _confirm(r);
+      if (go != true || !mounted) {
+        if (mounted) setState(() => _phase = _Phase.settings);
+        return;
+      }
     }
-    await _send();
+    await _send(start: start);
   }
 
   Future<bool?> _confirm(SliceResult r) {
@@ -302,7 +310,7 @@ class _PrintPageState extends State<PrintPage> {
     );
   }
 
-  Future<void> _send() async {
+  Future<void> _send({required bool start}) async {
     final p = _pc.printer;
     final code = await PrinterStore.code();
     if (p == null || code == null) {
@@ -338,6 +346,17 @@ class _PrintPageState extends State<PrintPage> {
       return;
     }
     if (!mounted) return;
+    if (!start) {
+      setState(() => _phase = _Phase.sent);
+      return;
+    }
+    await _startNow();
+  }
+
+  /// Tells the printer to start the file that is on its SD card, on the filament chosen.
+  Future<void> _startNow() async {
+    final p = _pc.printer;
+    if (p == null || _package == null) return;
     setState(() => _phase = _Phase.starting);
     // the external spool, when chosen without the printer having described it
     final tray = _tray ??
@@ -402,6 +421,7 @@ class _PrintPageState extends State<PrintPage> {
                 _Phase.printing => _printingView(context),
                 _Phase.notStarted => _notStartedView(context),
                 _Phase.failed => _failedView(context),
+                _Phase.sent => _sentView(context),
               },
             ],
           ),
@@ -582,11 +602,16 @@ class _PrintPageState extends State<PrintPage> {
         ),
       const SizedBox(height: 22),
       FilledButton.icon(
-        onPressed: (_pc.connected && _fits) ? _print : null,
+        onPressed: (_pc.connected && _fits) ? () => _print(start: true) : null,
         icon: const Icon(Icons.print),
         label: Text(_pc.connected ? 'Imprimer' : 'Imprimante non connectee'),
       ),
-    ];
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: (_pc.connected && _fits) ? () => _print(start: false) : null,
+        icon: const Icon(Icons.send_to_mobile),
+        label: const Text('Envoyer a l\'imprimante (sans lancer)'),
+      ),    ];
   }
 
   /// One filament slot: its colour, material and place. Touch it to print with it.
@@ -792,7 +817,7 @@ class _PrintPageState extends State<PrintPage> {
           ],
         ),
       const SizedBox(height: 8),
-      FilledButton(onPressed: _send, child: const Text('Reessayer le demarrage')),
+      FilledButton(onPressed: _startNow, child: const Text('Reessayer le demarrage')),
       TextButton.icon(
         onPressed: () => shareBytes(_fileName!, _package!, 'application/octet-stream',
             text: 'Fichier decoupe par Linea Measure (Bambu Lab).'),
@@ -801,6 +826,44 @@ class _PrintPageState extends State<PrintPage> {
       ),
       TextButton(
           onPressed: () => setState(() => _phase = _Phase.settings), child: const Text('Retour')),
+    ];
+  }
+
+  List<Widget> _sentView(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final r = _lastResult;
+    return [
+      const Icon(Icons.check_circle, size: 64, color: Color(0xFF3DDC84)),
+      const SizedBox(height: 8),
+      Text('Fichier envoye', style: text.titleLarge, textAlign: TextAlign.center),
+      const SizedBox(height: 8),
+      const Text('Il est sur la carte SD de l\'imprimante, rien n\'a ete lance.', textAlign: TextAlign.center),
+      const SizedBox(height: 12),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Pour l\'imprimer', style: text.titleSmall),
+            const SizedBox(height: 6),
+            const Text('Sur l\'ecran de l\'imprimante : Fichiers > carte SD > le fichier > Imprimer.'),
+            const SizedBox(height: 4),
+            Text('Fichier : $_fileName', style: text.bodySmall),
+            if (r != null)
+              Text('${_duration(r.seconds)}   -   ${r.grams.toStringAsFixed(1).replaceAll('.', ',')} g   -   $_filamentText',
+                  style: text.bodySmall),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 12),
+      FilledButton.icon(
+        onPressed: () async {
+          final go = r == null ? true : await _confirm(r);
+          if (go == true && mounted) await _startNow();
+        },
+        icon: const Icon(Icons.print),
+        label: const Text('Lancer l\'impression maintenant'),
+      ),
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Termine')),
     ];
   }
 
@@ -821,7 +884,7 @@ class _PrintPageState extends State<PrintPage> {
           label: const Text('Partager le fichier 3MF'),
         ),
       FilledButton(
-          onPressed: _package != null ? _send : () => setState(() => _phase = _Phase.settings),
+          onPressed: _package != null ? () => _send(start: _wantStart) : () => setState(() => _phase = _Phase.settings),
           child: const Text('Reessayer')),
       TextButton(
           onPressed: () => setState(() => _phase = _Phase.settings), child: const Text('Retour')),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/plate_mesh.dart' show buildPlateMesh;
 import '../printer/bambu.dart';
 import '../printer/slicer.dart' show SlicePart;
+import 'diagnostic_page.dart';
 import 'print_page.dart';
 import '../printer/printer_client.dart';
 import 'linea_brand.dart';
@@ -194,6 +195,10 @@ class AccountPage extends StatelessWidget {
                         },
                   child: const Text('Reconnecter'),
                 ),
+              TextButton(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => PrinterDiagnosticPage(printer: printer))),
+                  child: const Text('Diagnostic')),
               TextButton(
                   onPressed: () => _wizard(context, initial: p),
                   child: const Text('Modifier')),

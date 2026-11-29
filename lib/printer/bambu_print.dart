@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:crypto/crypto.dart';
 
 import 'bambu.dart';
@@ -189,6 +190,84 @@ String controlCommand(String what) => jsonEncode({
 // ---------------------------------------------------------------------------------------------------------------
 // Sending the file: FTPS on port 990 (TLS from the first byte), user `bblp`, the access code as password.
 
+/// An open FTP conversation with the printer: connected, logged in, in binary mode.
+class _FtpSession {
+  _FtpSession._(this.control, this.reader, this.host, this.secure, this.timeout);
+
+  final Socket control;
+  final _Replies reader;
+  final String host;
+  final bool secure;
+  final Duration timeout;
+
+  static Future<_FtpSession> open({
+    required String host,
+    required int port,
+    required bool secure,
+    required Duration timeout,
+    required String user,
+    required String password,
+  }) async {
+    final control = secure
+        ? await SecureSocket.connect(host, port, onBadCertificate: (_) => true, timeout: timeout)
+        : await Socket.connect(host, port, timeout: timeout);
+    final s = _FtpSession._(control, _Replies(control), host, secure, timeout);
+    try {
+      var r = await s.reader.next(timeout);
+      _log('<- ${r.$1} ${r.$2}');
+      if (r.$1 != 220) throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'connexion'));
+      r = await s.cmd('USER $user');
+      if (r.$1 != 331 && r.$1 != 230) throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'identification'));
+      if (r.$1 == 331) {
+        r = await s.cmd('PASS $password', shown: 'PASS ********');
+        if (r.$1 != 230) throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'identification'));
+      }
+      if (secure) {
+        r = await s.cmd('PBSZ 0');
+        if (r.$1 != 200) throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'securisation'));
+        r = await s.cmd('PROT P');
+        if (r.$1 != 200) throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'securisation'));
+      }
+      r = await s.cmd('TYPE I');
+      if (r.$1 != 200) throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'preparation'));
+    } catch (_) {
+      control.destroy();
+      rethrow;
+    }
+    return s;
+  }
+
+  static void _log(String m) {
+    if (kDebugMode) debugPrint('[ftp] $m');
+  }
+
+  Future<(int, String)> cmd(String line, {String? shown}) async {
+    _log('-> ${shown ?? line}');
+    control.write('$line\r\n');
+    final r = await reader.next(timeout);
+    _log('<- ${r.$1} ${r.$2}');
+    return r;
+  }
+
+  /// Opens the passive data connection (the address in the reply is not trusted: the printer's own address is used).
+  Future<Socket> openData() async {
+    final r = await cmd('PASV');
+    if (r.$1 != 227) throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'preparation'));
+    final m = RegExp(r'(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)').firstMatch(r.$2);
+    if (m == null) throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'preparation'));
+    final port = int.parse(m.group(5)!) * 256 + int.parse(m.group(6)!);
+    try {
+      return secure
+          ? await SecureSocket.connect(host, port, onBadCertificate: (_) => true, timeout: timeout)
+          : await Socket.connect(host, port, timeout: timeout);
+    } on HandshakeException {
+      throw PrinterException(FtpsUploader._sessionReuse);
+    }
+  }
+
+  void close() => control.destroy();
+}
+
 /// A file transfer to the printer's SD card. The printer's certificate is its own, so it is accepted as is (the link stays
 /// on the home network). Set [secure] to false only to test against a plain FTP server.
 class FtpsUploader {
@@ -198,79 +277,12 @@ class FtpsUploader {
   final int port;
   final Duration timeout;
 
-  Future<void> upload({
-    required String host,
-    required String password,
-    required String remoteName,
-    required Uint8List bytes,
-    String user = 'bblp',
-    void Function(int sent, int total)? onProgress,
-  }) async {
-    Socket? control;
-    Socket? data;
+  Future<T> _session<T>(String host, String user, String password, Future<T> Function(_FtpSession) body) async {
+    _FtpSession? s;
     try {
-      control = secure
-          ? await SecureSocket.connect(host, port,
-              onBadCertificate: (_) => true, timeout: timeout)
-          : await Socket.connect(host, port, timeout: timeout);
-      final reader = _Replies(control);
-      Future<(int, String)> cmd(String line) async {
-        control!.write('$line\r\n');
-        return reader.next(timeout);
-      }
-
-      Never fail(int code, String text, String doing) => throw PrinterException(_explain(code, text, doing));
-
-      var r = await reader.next(timeout);
-      if (r.$1 != 220) fail(r.$1, r.$2, 'connexion');
-      r = await cmd('USER $user');
-      if (r.$1 != 331 && r.$1 != 230) fail(r.$1, r.$2, 'identification');
-      if (r.$1 == 331) {
-        r = await cmd('PASS $password');
-        if (r.$1 != 230) fail(r.$1, r.$2, 'identification');
-      }
-      if (secure) {
-        r = await cmd('PBSZ 0');
-        if (r.$1 != 200) fail(r.$1, r.$2, 'securisation');
-        r = await cmd('PROT P');
-        if (r.$1 != 200) fail(r.$1, r.$2, 'securisation');
-      }
-      r = await cmd('TYPE I');
-      if (r.$1 != 200) fail(r.$1, r.$2, 'preparation');
-      r = await cmd('PASV');
-      if (r.$1 != 227) fail(r.$1, r.$2, 'preparation');
-      final m = RegExp(r'(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)').firstMatch(r.$2);
-      if (m == null) fail(r.$1, r.$2, 'preparation');
-      final dataPort = int.parse(m.group(5)!) * 256 + int.parse(m.group(6)!);
-      try {
-        data = secure
-            ? await SecureSocket.connect(host, dataPort,
-                onBadCertificate: (_) => true, timeout: timeout)
-            : await Socket.connect(host, dataPort, timeout: timeout);
-      } on HandshakeException {
-        throw PrinterException(_sessionReuse);
-      }
-      // the STOR answer may come before or after the data connection is accepted
-      control.write('STOR $remoteName\r\n');
-      r = await reader.next(timeout);
-      if (r.$1 != 150 && r.$1 != 125) {
-        data.destroy();
-        fail(r.$1, r.$2, 'envoi');
-      }
-      const chunk = 16384;
-      for (var i = 0; i < bytes.length; i += chunk) {
-        final end = i + chunk > bytes.length ? bytes.length : i + chunk;
-        data.add(Uint8List.sublistView(bytes, i, end));
-        await data.flush();
-        onProgress?.call(end, bytes.length);
-      }
-      await data.close();
-      data = null;
-      r = await reader.next(const Duration(seconds: 30));
-      if (r.$1 != 226 && r.$1 != 250) fail(r.$1, r.$2, 'envoi');
-      try {
-        await cmd('QUIT');
-      } catch (_) {}
+      s = await _FtpSession.open(
+          host: host, port: port, secure: secure, timeout: timeout, user: user, password: password);
+      return await body(s);
     } on PrinterException {
       rethrow;
     } on SocketException {
@@ -281,10 +293,86 @@ class FtpsUploader {
     } on TimeoutException {
       throw PrinterException('L\'imprimante ne repond plus pendant le transfert.');
     } finally {
-      data?.destroy();
-      control?.destroy();
+      s?.close();
     }
   }
+
+  Future<void> upload({
+    required String host,
+    required String password,
+    required String remoteName,
+    required Uint8List bytes,
+    String user = 'bblp',
+    void Function(int sent, int total)? onProgress,
+  }) =>
+      _session(host, user, password, (s) async {
+        final data = await s.openData();
+        try {
+          s.control.write('STOR $remoteName\r\n');
+          _FtpSession._log('-> STOR $remoteName');
+          var r = await s.reader.next(timeout);
+          _FtpSession._log('<- ${r.$1} ${r.$2}');
+          if (r.$1 != 150 && r.$1 != 125) throw PrinterException(_explain(r.$1, r.$2, 'envoi'));
+          const chunk = 16384;
+          for (var i = 0; i < bytes.length; i += chunk) {
+            final end = i + chunk > bytes.length ? bytes.length : i + chunk;
+            data.add(Uint8List.sublistView(bytes, i, end));
+            await data.flush();
+            onProgress?.call(end, bytes.length);
+          }
+          await data.close();
+          r = await s.reader.next(const Duration(seconds: 30));
+          _FtpSession._log('<- ${r.$1} ${r.$2}');
+          if (r.$1 != 226 && r.$1 != 250) throw PrinterException(_explain(r.$1, r.$2, 'envoi'));
+          try {
+            await s.cmd('QUIT');
+          } catch (_) {}
+        } finally {
+          data.destroy();
+        }
+      });
+
+  /// The lines of a directory listing of [path] on the SD card ("" for the top).
+  Future<List<String>> list({
+    required String host,
+    required String password,
+    String path = '',
+    String user = 'bblp',
+  }) =>
+      _session(host, user, password, (s) async {
+        final data = await s.openData();
+        try {
+          s.control.write(path.isEmpty ? 'LIST\r\n' : 'LIST $path\r\n');
+          _FtpSession._log('-> LIST $path');
+          final collected = BytesBuilder();
+          final done = data.listen(collected.add).asFuture<void>();
+          var r = await s.reader.next(timeout);
+          _FtpSession._log('<- ${r.$1} ${r.$2}');
+          if (r.$1 != 150 && r.$1 != 125) throw PrinterException(_explain(r.$1, r.$2, 'liste'));
+          await done.timeout(timeout);
+          r = await s.reader.next(timeout);
+          _FtpSession._log('<- ${r.$1} ${r.$2}');
+          return utf8
+              .decode(collected.takeBytes(), allowMalformed: true)
+              .split(RegExp(r'\r?\n'))
+              .where((l) => l.trim().isNotEmpty)
+              .toList();
+        } finally {
+          data.destroy();
+        }
+      });
+
+  /// Removes a file from the SD card; false if it was not there.
+  Future<bool> delete({
+    required String host,
+    required String password,
+    required String remoteName,
+    String user = 'bblp',
+  }) =>
+      _session(host, user, password, (s) async {
+        final r = await s.cmd('DELE $remoteName');
+        return r.$1 == 250;
+      });
 
   static const _sessionReuse =
       'L\'imprimante a refuse la connexion de transfert (elle exige de reutiliser la session securisee, ce que ce telephone ne sait pas encore faire). '
@@ -301,7 +389,6 @@ class FtpsUploader {
     return 'Transfert refuse a l\'etape « $doing » ($code ${text.trim()}).';
   }
 }
-
 /// The server's replies: three digits and a text, possibly over several lines ("226-..." until "226 ...").
 class _Replies {
   _Replies(Stream<List<int>> s) {
