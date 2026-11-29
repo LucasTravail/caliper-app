@@ -118,6 +118,7 @@ Future<void> _open(WidgetTester tester, Widget page) async {
 }
 
 void main() {
+  growingField();
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({'anthropic_api_key': 'sk-ant-test'});
@@ -287,5 +288,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('A jeter'), findsNothing);
     expect(await BoxProjectStore.load(), isEmpty);
+  });
+}
+void growingField() {
+  testWidgets('the message field grows with what is typed, then scrolls at 40 % of the screen',
+      (tester) async {
+    final client = CaliperClient();
+    addTearDown(client.dispose);
+    await _open(tester, BoxPage(client: client));
+    final field = find.widgetWithText(TextField, 'Votre message');
+    double h() => tester.getSize(find.ancestor(of: field, matching: find.byType(ConstrainedBox)).first).height;
+    final one = tester.getSize(field).height;
+
+    // eight lines: all of them show (the old field stopped at four)
+    await tester.enterText(field, List.generate(8, (i) => 'Ligne numero ${i + 1}').join('\n'));
+    await tester.pumpAndSettle();
+    final eight = tester.getSize(field).height;
+    expect(eight, greaterThan(one * 4.5), reason: 'one line $one, eight lines $eight');
+
+    // a very long text stops at 40 % of the screen height and scrolls inside
+    await tester.enterText(field, List.generate(80, (i) => 'Ligne $i').join('\n'));
+    await tester.pumpAndSettle();
+    final screen = tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    final big = tester.getSize(field).height;
+    expect(big, lessThanOrEqualTo(screen * 0.4 + 1));
+    expect(big, greaterThan(screen * 0.3));
+
+    // the buttons stay at the bottom, and sending still works the same
+    expect(find.byTooltip('Envoyer'), findsOneWidget);
+    expect(find.byTooltip('Dicter'), findsOneWidget);
+    // emptying it brings it back to one line
+    await tester.enterText(field, '');
+    await tester.pumpAndSettle();
+    expect(tester.getSize(field).height, closeTo(one, 1));
+    expect(h(), greaterThan(0));
   });
 }

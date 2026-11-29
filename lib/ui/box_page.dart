@@ -876,23 +876,30 @@ class _BoxPageState extends State<BoxPage> {
                   ),
                 ),
               Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   IconButton(
                     tooltip: 'Photo',
                     onPressed: _busy ? null : _photoMenu,
                     icon: const Icon(Icons.add_a_photo_outlined),
                   ),
+                  // the field grows with what is typed or dictated, up to 40 % of the screen, then it scrolls inside
                   Expanded(
-                    child: TextField(
-                      controller: _input,
-                      minLines: 1,
-                      maxLines: 4,
-                      textInputAction: TextInputAction.newline,
-                      decoration: InputDecoration(
-                        hintText: _listening ? 'Je vous ecoute...' : 'Votre message',
-                        isDense: true,
-                        border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(22)),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                          maxHeight: MediaQuery.sizeOf(context).height * 0.4),
+                      child: TextField(
+                        controller: _input,
+                        minLines: 1,
+                        maxLines: null,
+                        keyboardType: TextInputType.multiline,
+                        textInputAction: TextInputAction.newline,
+                        decoration: InputDecoration(
+                          hintText: _listening ? 'Je vous ecoute...' : 'Votre message',
+                          isDense: true,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18)),
+                        ),
                       ),
                     ),
                   ),
