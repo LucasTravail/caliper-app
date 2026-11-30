@@ -571,6 +571,8 @@ class _BoxPageState extends State<BoxPage> {
         }
       }
     });
+    // the measures go to the assistant at once, with the answers already given
+    if (values.any((v) => v != null)) await _send();
   }
 
   // ---- screen ----

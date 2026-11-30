@@ -47,6 +47,9 @@ class GuidedMeasureFlow extends StatefulWidget {
 class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
   /// -1 = the zero step, then 0.. = the items.
   int _i = 0;
+
+  /// The measure that follows the zero step (the caliper is set to zero before EACH capture).
+  int _zeroFor = 0;
   late final List<double?> _values = List.filled(widget.items.length, null);
   final TextEditingController _manual = TextEditingController();
   StreamSubscription<CaptureEvent>? _sub;
@@ -81,7 +84,7 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
     // the caliper's radio link is slow: leave it time to deal with the title before the request
     await Future<void>.delayed(const Duration(milliseconds: 200));
     if (!mounted) return;
-    final i = _i < 0 ? 0 : _i;
+    final i = _i < 0 ? _zeroFor : _i;
     await _client.requestMeasure(
         label: widget.items[i].letter,
         step: i + 1,
@@ -93,7 +96,7 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
     if (!mounted) return;
     switch (e.kind) {
       case CaptureKind.zeroDone:
-        if (_i == -1) setState(() => _i = 0);
+        if (_i == -1) _show(_zeroFor);
       case CaptureKind.captured:
         if (_i < 0) return;
         if (e.label.isNotEmpty && e.label != widget.items[_i].letter)
@@ -113,7 +116,7 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
     if (m.mm.abs() >= 0.05) {
       _sawMove = true;
     } else if (_sawMove && m.mm.abs() < 0.02) {
-      setState(() => _i = 0);
+      _show(_zeroFor);
     }
   }
 
@@ -127,20 +130,34 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
     });
   }
 
+  /// Next measure: the caliper is zeroed first (when it is connected), as for the first one.
+  void _goTo(int i) {
+    if (!_client.isLive) {
+      _show(i);
+      _request(zeroFirst: false);
+      return;
+    }
+    setState(() {
+      _zeroFor = i;
+      _i = -1;
+      _cancelled = false;
+      _sawMove = false;
+    });
+    _request(zeroFirst: true);
+  }
+
   void _next() {
     if (_i + 1 >= _n) {
       _client.cancelRequest();
       widget.onDone(List.of(_values));
       return;
     }
-    _show(_i + 1);
-    _request(zeroFirst: false);
+    _goTo(_i + 1);
   }
 
   void _previous() {
     if (_i <= 0) return;
-    _show(_i - 1);
-    _request(zeroFirst: false);
+    _goTo(_i - 1);
   }
 
   @override
@@ -162,7 +179,7 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text('Avant de commencer',
+        Text('Mesure ${_zeroFor + 1} sur $_n',
             style: Theme.of(context).textTheme.labelLarge),
         Text('Remise a zero du Caliper',
             style: Theme.of(context).textTheme.titleLarge),
@@ -206,7 +223,7 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
         ),
         TextButton(
           onPressed: () {
-            _show(0);
+            _show(_zeroFor);
             _request(
                 zeroFirst:
                     false); // the zero is declared done: the next press of the main button must capture
@@ -320,6 +337,7 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
         TextButton.icon(
           onPressed: () {
             setState(() {
+              _zeroFor = _i;
               _i = -1;
               _cancelled = false;
               _sawMove = false;

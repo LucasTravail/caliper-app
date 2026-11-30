@@ -122,6 +122,7 @@ void main() {
   growingField();
   figureAndResetTests();
   compactFormatTests();
+  measuresGoToTheAssistantTests();
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({'anthropic_api_key': 'sk-ant-test'});
@@ -370,5 +371,33 @@ void compactFormatTests() {
     expect(MeasureFigure.tryParse(''), isNull);
     expect(MeasureFigure.tryParse('height connector depth')!.drawing, isNull);
     expect(FigureDrawing.tryParse('rect 1 2 3 4'), isNull); // no arrow: no drawing
+  });
+}
+
+void measuresGoToTheAssistantTests() {
+  testWidgets('when the last measure is taken, the values are sent to the assistant at once', (tester) async {
+    final bodies = <String>[];
+    final net = MockClient((req) async {
+      bodies.add(req.body);
+      return http.Response(_envelope(_reply()), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+    });
+    final client = CaliperClient();
+    addTearDown(client.dispose);
+    await _open(tester, BoxPage(client: client, network: net));
+    await tester.tap(find.text('Une boite pour une carte avec 5 prises RJ45'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Envoyer'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Mesurer les 3 cotes avec le Caliper'));
+    await tester.tap(find.text('Mesurer les 3 cotes avec le Caliper'));
+    await tester.pumpAndSettle();
+    for (final v in ['55.6', '30.2', '12.5']) {
+      await tester.enterText(find.byType(TextField), v);
+      await tester.tap(find.text(v == '12.5' ? 'Terminer' : 'Suivant'));
+      await tester.pumpAndSettle();
+    }
+    expect(bodies.length, 2);
+    expect(bodies.last, contains('55.60 mm'));
+    expect(bodies.last, contains('12.50 mm'));
   });
 }
