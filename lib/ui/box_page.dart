@@ -525,8 +525,11 @@ class _BoxPageState extends State<BoxPage> {
     }
   }
 
+  String _micLast = '';
+
   Future<void> _startRecognizer() {
     final session = ++_micSession;
+    _micLast = '';
     return _speech.listen(
       listenFor: const Duration(minutes: 30),
       pauseFor: const Duration(minutes: 30),
@@ -535,10 +538,22 @@ class _BoxPageState extends State<BoxPage> {
       onResult: (r) {
         // the words of a session that has been replaced are not written
         if (!mounted || !_wantListening || session != _micSession) return;
+        final w = r.recognizedWords.trim();
+        if (w.isEmpty) return;
+        // after a pause the phone may start a new sentence in the same session and drop the previous words: what was
+        // recognised before is then written for good, and the new words come after it
+        if (_micLast.isNotEmpty && _micLast.split(' ').first.toLowerCase() != w.split(' ').first.toLowerCase()) {
+          _micBase = _micBase.isEmpty ? _micLast : '$_micBase $_micLast';
+        }
+        _micLast = w;
         setState(() {
-          _input.text = _micBase.isEmpty ? r.recognizedWords : '$_micBase ${r.recognizedWords}';
+          _input.text = _micBase.isEmpty ? w : '$_micBase $w';
           _input.selection = TextSelection.collapsed(offset: _input.text.length);
         });
+        if (r.finalResult) {
+          _micBase = _input.text.trim();
+          _micLast = '';
+        }
       },
     );
   }
