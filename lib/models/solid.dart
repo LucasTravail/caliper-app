@@ -20,10 +20,14 @@ import 'gear.dart' show GearMesh;
 
 /// What went wrong in a text, or the pieces built from it.
 class SolidResult {
-  SolidResult(this.names, this.meshes, this.problems);
+  SolidResult(this.names, this.meshes, this.problems, [this.offsets = const []]);
 
   final List<String> names;
   final List<GearMesh> meshes;
+
+  /// For each piece, what to add to a point of its mesh to get back to the frame the text was written in (the meshes are
+  /// centred on X/Y and rest on Z = 0).
+  final List<List<double>> offsets;
   final List<String> problems;
 
   bool get ok => meshes.isNotEmpty && problems.isEmpty;
@@ -304,6 +308,7 @@ SolidResult buildSolid(String text, {double? resolution, int maxTriangles = 9000
   final parts = _parse(text, problems);
   final names = <String>[];
   final meshes = <GearMesh>[];
+  final offsets = <List<double>>[];
   for (final part in parts) {
     if (!part.shapes.any((s) => s.op == '+')) {
       problems.add('La piece "${part.name}" n\'a aucune forme ajoutee (+).');
@@ -311,8 +316,9 @@ SolidResult buildSolid(String text, {double? resolution, int maxTriangles = 9000
     }
     var h = resolution;
     GearMesh? mesh;
+    List<double>? off;
     for (var attempt = 0; attempt < 4 && mesh == null; attempt++) {
-      final m = _mesh(part, h, maxTriangles, problems);
+      final m = _mesh(part, h, maxTriangles, problems, (o) => off = o);
       if (m == null) break;
       if (m.count > maxTriangles) {
         h = (h ?? 0.5) * 1.35;
@@ -326,11 +332,12 @@ SolidResult buildSolid(String text, {double? resolution, int maxTriangles = 9000
     }
     names.add(part.name);
     meshes.add(mesh);
+    offsets.add(off ?? const [0, 0, 0]);
   }
-  return SolidResult(names, meshes, problems);
+  return SolidResult(names, meshes, problems, offsets);
 }
 
-GearMesh? _mesh(_Part part, double? res, int maxTriangles, List<String> problems) {
+GearMesh? _mesh(_Part part, double? res, int maxTriangles, List<String> problems, void Function(List<double>) setOffset) {
   // the volume that can hold the part: around what is added
   var minX = 1e9, minY = 1e9, minZ = 1e9, maxX = -1e9, maxY = -1e9, maxZ = -1e9;
   for (final s in part.shapes) {
@@ -437,6 +444,7 @@ GearMesh? _mesh(_Part part, double? res, int maxTriangles, List<String> problems
     bz0 = math.min(bz0, out[i + 2]);
   }
   final ox = (bx0 + bx1) / 2, oy = (by0 + by1) / 2;
+  setOffset([ox, oy, bz0]);
   final tris = Float32List(out.length);
   for (var i = 0; i < out.length; i += 3) {
     tris[i] = out[i] - ox;
@@ -505,10 +513,9 @@ double meshVolume(GearMesh m) {
   return v;
 }
 
-/// Several pieces side by side for the preview (0 mm gap = 8).
-GearMesh previewOfSolids(List<GearMesh> parts) {
-  if (parts.length == 1) return parts.first;
-  final all = <double>[];
+/// How far each piece is moved along X in the preview, where the pieces stand side by side with 8 mm between them.
+List<double> previewShifts(List<GearMesh> parts) {
+  final out = <double>[];
   var x = 0.0;
   for (final p in parts) {
     var lo = 1e9, hi = -1e9;
@@ -516,14 +523,26 @@ GearMesh previewOfSolids(List<GearMesh> parts) {
       lo = math.min(lo, p.tris[i]);
       hi = math.max(hi, p.tris[i]);
     }
-    final shift = x - lo;
+    out.add(x - lo);
+    x += hi - lo + 8;
+  }
+  return out;
+}
+
+/// Several pieces side by side for the preview.
+GearMesh previewOfSolids(List<GearMesh> parts) {
+  if (parts.length == 1) return parts.first;
+  final all = <double>[];
+  final shifts = previewShifts(parts);
+  for (var n = 0; n < parts.length; n++) {
+    final p = parts[n];
+    final shift = shifts[n];
     for (var i = 0; i < p.tris.length; i += 3) {
       all
         ..add(p.tris[i] + shift)
         ..add(p.tris[i + 1])
         ..add(p.tris[i + 2]);
     }
-    x += hi - lo + 8;
   }
   return GearMesh(Float32List.fromList(all));
 }

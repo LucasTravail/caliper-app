@@ -14,6 +14,7 @@ import '../ble/caliper_client.dart';
 import '../models/box.dart';
 import '../models/box_project.dart';
 import '../models/gear.dart' show GearMesh, writeBinaryStl;
+import '../models/face_pick.dart';
 import '../models/solid.dart';
 import '../printer/printer_client.dart';
 import '../printer/slicer.dart' show SlicePart;
@@ -81,6 +82,12 @@ class _BoxPageState extends State<BoxPage> {
   SolidResult? _solid;
   GearMesh? _solidPreview;
   bool _building = false;
+
+  // faces the user touched on the 3D part, to tell the assistant where to act
+  bool _selecting = false;
+  final List<FaceInfo> _faces = [];
+  final List<int> _facePart = [];
+  Set<int> _faceTris = {};
   List<String> _problems = const [];
   bool _busy = false;
   String? _error;
@@ -247,9 +254,12 @@ class _BoxPageState extends State<BoxPage> {
     if (_listening) await _stopListening();
     final photos = List<Uint8List>.of(_photos);
     // what the assistant gets: the message, and the reasons why its last free-form part could not be built, if any
-    final aiText = _solid != null && _solid!.problems.isNotEmpty
-        ? '$text\n[L\'application n\'a pas pu construire ta derniere piece : ${_solid!.problems.join(' ')} Corrige le solid.]'
-        : text;
+    final faces = _facesForAssistant();
+    final faceNames = [for (final f in _faces) f.label];
+    final aiText = (_solid != null && _solid!.problems.isNotEmpty
+            ? '$text\n[L\'application n\'a pas pu construire ta derniere piece : ${_solid!.problems.join(' ')} Corrige le solid.]'
+            : text) +
+        faces;
     // the field empties as soon as the message is sent (and gets its text back if the sending fails)
     final typed = _input.text;
     setState(() {
@@ -257,7 +267,12 @@ class _BoxPageState extends State<BoxPage> {
       _photos.clear();
       _busy = true;
       _error = null;
-      _log.add(_Bubble(true, text.isEmpty ? '(photos)' : text, photos: photos.length));
+      _log.add(_Bubble(
+          true,
+          (text.isEmpty ? '(photos)' : text) +
+              (faceNames.isEmpty ? '' : '\n(${faceNames.length} face${faceNames.length > 1 ? 's' : ''} : ${faceNames.join(' ; ')})'),
+          photos: photos.length));
+      _clearFaces();
       if (_name.text.trim().isEmpty && text.isNotEmpty) {
         _name.text = BoxProjectStore.autoName(text);
       }
@@ -320,6 +335,7 @@ class _BoxPageState extends State<BoxPage> {
   /// Builds a free-form part in the background (it takes a few seconds for a big one) and shows it when done.
   Future<void> _setSolid(String text) async {
     _solidText = text;
+    _clearFaces();
     _building = true;
     if (mounted) setState(() {});
     SolidResult r;
@@ -334,6 +350,56 @@ class _BoxPageState extends State<BoxPage> {
       _solid = r;
       _solidPreview = r.meshes.isEmpty ? null : previewOfSolids(r.meshes);
     });
+  }
+
+  void _clearFaces() {
+    _selecting = false;
+    _faces.clear();
+    _facePart.clear();
+    _faceTris = {};
+  }
+
+  /// A tap on the 3D part: the face around the touched triangle is selected, or unselected if it already was.
+  void _onFaceTap(int tri) {
+    final r = _solid;
+    final mesh = _solidPreview;
+    if (r == null || mesh == null) return;
+    final at = _faces.indexWhere((f) => f.tris.contains(tri));
+    setState(() {
+      if (at >= 0) {
+        _faces.removeAt(at);
+        _facePart.removeAt(at);
+      } else {
+        if (_faces.length >= 6) return;
+        _faces.add(faceAround(mesh, tri));
+        var part = 0, seen = 0;
+        for (var i = 0; i < r.meshes.length; i++) {
+          if (tri < seen + r.meshes[i].count) {
+            part = i;
+            break;
+          }
+          seen += r.meshes[i].count;
+        }
+        _facePart.add(part);
+      }
+      _faceTris = {for (final f in _faces) ...f.tris};
+    });
+  }
+
+  /// The selected faces, told to the assistant in the frame of its own text.
+  String _facesForAssistant() {
+    final r = _solid;
+    if (r == null || _faces.isEmpty) return '';
+    final shifts = r.meshes.length == 1 ? const [0.0] : previewShifts(r.meshes);
+    final lines = <String>[];
+    for (var i = 0; i < _faces.length; i++) {
+      final p = _facePart[i];
+      final off = p < r.offsets.length ? r.offsets[p] : const [0.0, 0.0, 0.0];
+      lines.add('${i + 1}. ${_faces[i].describe(shift: [off[0] - shifts[p], off[1], off[2]], part: r.names[p])}');
+    }
+    return '\n[Faces choisies par l\'utilisateur sur la piece (memes axes et memes coordonnees que ton "solid" : '
+        'X vers la droite, Y vers l\'arriere, Z vers le haut) :\n${lines.join('\n')}\n'
+        'Ses indications concernent ces faces.]';
   }
 
   void _apply(BoxReply reply) {
@@ -608,6 +674,7 @@ class _BoxPageState extends State<BoxPage> {
       _solidText = null;
       _solid = null;
       _solidPreview = null;
+      _clearFaces();
       _problems = const [];
       _error = null;
       _spent = 0;
@@ -980,7 +1047,40 @@ class _BoxPageState extends State<BoxPage> {
               if (r != null && r.problems.isNotEmpty)
                 Text(r.problems.join('\n'), style: TextStyle(color: scheme.error)),
               if (_solidPreview != null) ...[
-                GearViewer(mesh: _solidPreview!, height: 260, yaw: 0.6, pitch: 0.9),
+                GearViewer(
+                  mesh: _solidPreview!,
+                  height: _selecting ? 340 : 260,
+                  yaw: 0.6,
+                  pitch: 0.9,
+                  onTriangleTap: _selecting ? _onFaceTap : null,
+                  highlight: _faceTris,
+                ),
+                const SizedBox(height: 8),
+                Row(children: [
+                  FilterChip(
+                    avatar: const Icon(Icons.touch_app, size: 18),
+                    label: const Text('Choisir des faces'),
+                    selected: _selecting,
+                    onSelected: (v) => setState(() => _selecting = v),
+                  ),
+                ]),
+                if (_selecting && _faces.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text('Touchez les faces concernees, puis ecrivez ce que vous voulez.', style: text.bodySmall),
+                  ),
+                if (_faces.isNotEmpty)
+                  Wrap(spacing: 6, children: [
+                    for (var i = 0; i < _faces.length; i++)
+                      InputChip(
+                        label: Text('${i + 1}. ${_faces[i].label}'),
+                        onDeleted: () => setState(() {
+                          _faces.removeAt(i);
+                          _facePart.removeAt(i);
+                          _faceTris = {for (final f in _faces) ...f.tris};
+                        }),
+                      ),
+                  ]),
                 const SizedBox(height: 8),
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   for (var i = 0; i < r!.names.length; i++)

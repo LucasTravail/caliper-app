@@ -347,10 +347,16 @@ class GearViewer extends StatefulWidget {
     this.fullscreenButton = true,
     this.color = const Color(0xFF96AABE),
     this.plate,
+    this.onTriangleTap,
+    this.highlight,
   });
 
   final GearMesh mesh;
   final double height;
+
+  /// When set, a tap on the part gives the index of the triangle touched (in [mesh]); the triangles of [highlight] are drawn in orange.
+  final void Function(int triangle)? onTriangleTap;
+  final Set<int>? highlight;
 
   /// Fill the space given by the parent instead of using [height] (the full screen view).
   final bool expand;
@@ -460,6 +466,47 @@ class _GearViewerState extends State<GearViewer> {
     _radius = maxR;
   }
 
+  /// The triangle of the part under [p] (the nearest one to the viewer), found with the same projection as the drawing.
+  void _pick(Offset p) {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || _scene == null) return;
+    final size = box.size;
+    final v = _scene!.tris, n = _scene!.count;
+    final cyw = math.cos(_yaw), syw = math.sin(_yaw), cp = math.cos(_pitch), sp = math.sin(_pitch);
+    final scale = math.min(size.width, size.height) * 0.46 / _radius * _zoom;
+    final c = size.center(Offset.zero) + _pan;
+    var best = -1;
+    var bestDepth = -double.infinity;
+    final sx = List<double>.filled(3, 0), sy = List<double>.filled(3, 0), sz = List<double>.filled(3, 0);
+    for (var i = _plateTris; i < n; i++) {
+      final nx = _normals[i * 3] * cyw - _normals[i * 3 + 1] * syw;
+      final ny0 = _normals[i * 3] * syw + _normals[i * 3 + 1] * cyw;
+      final nz = -ny0 * sp + _normals[i * 3 + 2] * cp;
+      if (nz <= 0 || nx.isNaN) continue;
+      for (var q = 0; q < 3; q++) {
+        final k = i * 9 + q * 3;
+        final x = v[k] - _cx, y = v[k + 1] - _cy, z = v[k + 2] - _cz;
+        final x1 = x * cyw - y * syw, y1 = x * syw + y * cyw;
+        sx[q] = c.dx + x1 * scale;
+        sy[q] = c.dy - (y1 * cp + z * sp) * scale;
+        sz[q] = -y1 * sp + z * cp;
+      }
+      // barycentric test
+      final d = (sy[1] - sy[2]) * (sx[0] - sx[2]) + (sx[2] - sx[1]) * (sy[0] - sy[2]);
+      if (d.abs() < 1e-9) continue;
+      final a = ((sy[1] - sy[2]) * (p.dx - sx[2]) + (sx[2] - sx[1]) * (p.dy - sy[2])) / d;
+      final b = ((sy[2] - sy[0]) * (p.dx - sx[2]) + (sx[0] - sx[2]) * (p.dy - sy[2])) / d;
+      final w = 1 - a - b;
+      if (a < 0 || b < 0 || w < 0) continue;
+      final depth = a * sz[0] + b * sz[1] + w * sz[2];
+      if (depth > bestDepth) {
+        bestDepth = depth;
+        best = i;
+      }
+    }
+    if (best >= 0) widget.onTriangleTap?.call(best - _plateTris);
+  }
+
   void _reset() => setState(() {
         _yaw = widget.yaw;
         _pitch = widget.pitch;
@@ -513,6 +560,7 @@ class _GearViewerState extends State<GearViewer> {
   Widget build(BuildContext context) {
     final view = GestureDetector(
       onDoubleTap: _reset,
+      onTapUp: widget.onTriangleTap == null ? null : (d) => _pick(d.localPosition),
       onScaleStart: (_) => _startZoom = _zoom,
       onScaleUpdate: (d) => setState(() {
         if (d.pointerCount >= 2) {
@@ -525,7 +573,7 @@ class _GearViewerState extends State<GearViewer> {
       }),
       child: CustomPaint(
         painter: _ViewerPainter(_scene!, _normals, _centres, _radius, _cx, _cy,
-            _cz, _yaw, _pitch, _zoom, _pan, _plateTris, widget.color),
+            _cz, _yaw, _pitch, _zoom, _pan, _plateTris, widget.color, widget.highlight),
         child: const SizedBox.expand(),
       ),
     );
@@ -558,7 +606,7 @@ class _GearViewerState extends State<GearViewer> {
 class _ViewerPainter extends CustomPainter {
   _ViewerPainter(this.mesh, this.normals, this.centres, this.radius, this.cx,
       this.cy, this.cz, this.yaw, this.pitch, this.zoom, this.pan,
-      [this.plateTris = 0, this.partColor = const Color(0xFF96AABE)]);
+      [this.plateTris = 0, this.partColor = const Color(0xFF96AABE), this.highlight]);
 
   final GearMesh mesh;
   final Float32List normals, centres;
@@ -566,6 +614,7 @@ class _ViewerPainter extends CustomPainter {
   final Offset pan;
   final int plateTris;
   final Color partColor;
+  final Set<int>? highlight;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -607,7 +656,9 @@ class _ViewerPainter extends CustomPainter {
     for (var t = 0; t < order.length; t++) {
       final i = order[t];
       final s = shade[i];
-      final base = i < plateTris ? const Color(0xFF3A4048) : partColor;
+      final base = i < plateTris
+          ? const Color(0xFF3A4048)
+          : (highlight != null && highlight!.contains(i - plateTris) ? const Color(0xFFFF9800) : partColor);
       final color = Color.fromARGB(
               255,
               ((base.r * 255) * s + 26).round().clamp(0, 255),

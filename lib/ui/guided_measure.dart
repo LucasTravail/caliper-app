@@ -48,7 +48,7 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
   /// -1 = the zero step, then 0.. = the items.
   int _i = 0;
 
-  /// The measure that follows the zero step (the caliper is set to zero before EACH capture).
+  /// The measure that follows the zero step.
   int _zeroFor = 0;
   late final List<double?> _values = List.filled(widget.items.length, null);
   final TextEditingController _manual = TextEditingController();
@@ -130,20 +130,10 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
     });
   }
 
-  /// Next measure: the caliper is zeroed first (when it is connected), as for the first one.
+  /// Next measure (the caliper is zeroed once, at the start, or when the user asks for it).
   void _goTo(int i) {
-    if (!_client.isLive) {
-      _show(i);
-      _request(zeroFirst: false);
-      return;
-    }
-    setState(() {
-      _zeroFor = i;
-      _i = -1;
-      _cancelled = false;
-      _sawMove = false;
-    });
-    _request(zeroFirst: true);
+    _show(i);
+    _request(zeroFirst: false);
   }
 
   void _next() {
@@ -179,7 +169,7 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text('Mesure ${_zeroFor + 1} sur $_n',
+        Text(_zeroFor == 0 ? 'Avant de commencer' : 'Mesure ${_zeroFor + 1} sur $_n',
             style: Theme.of(context).textTheme.labelLarge),
         Text('Remise a zero du Caliper',
             style: Theme.of(context).textTheme.titleLarge),

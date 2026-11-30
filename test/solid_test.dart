@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:caliper_app/models/face_pick.dart';
 import 'package:caliper_app/models/solid.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -17,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 }
 
 void main() {
+  faceTests();
   test('a block has its sizes and its volume', () {
     final r = buildSolid('+ box c=0,0,0 s=20,10,5', resolution: 0.5);
     expect(r.ok, isTrue);
@@ -62,5 +64,43 @@ void main() {
     expect(r.ok, isFalse);
     expect(r.problems.length, greaterThanOrEqualTo(3));
     expect(r.meshes, isEmpty);
+  });
+}
+
+void faceTests() {
+  test('touching a face finds the whole face, flat or curved, and says where it is', () {
+    final r = buildSolid('+ box c=0,0,5 s=20,10,10', resolution: 0.5);
+    final m = r.meshes.single;
+    // a triangle of the top face: its normal points up and its height is 10
+    var top = -1;
+    for (var i = 0; i < m.count; i++) {
+      final z = [m.tris[i * 9 + 2], m.tris[i * 9 + 5], m.tris[i * 9 + 8]];
+      if (z.every((v) => (v - 10).abs() < 0.01)) {
+        top = i;
+        break;
+      }
+    }
+    expect(top, greaterThanOrEqualTo(0));
+    final f = faceAround(m, top);
+    expect(f.planar, isTrue);
+    expect(f.direction, 'dessus');
+    expect(f.size[0], closeTo(20, 1));
+    expect(f.size[1], closeTo(10, 1));
+    expect(f.area, closeTo(200, 15));
+    // told in the frame of the text: the block was written centred at z = 5, so the top is at z = 10 there too
+    expect(f.describe(shift: r.offsets.single), contains('(0.0, 0.0, 10.0)'));
+    // a round surface: a curved patch, not a plane
+    final c = buildSolid('+ cyl r=10 h=20', resolution: 0.5).meshes.single;
+    var side = -1;
+    for (var i = 0; i < c.count; i++) {
+      final z = [c.tris[i * 9 + 2], c.tris[i * 9 + 5], c.tris[i * 9 + 8]];
+      final x = c.tris[i * 9];
+      if (z.every((v) => v > 5 && v < 15) && x > 9.5) {
+        side = i;
+        break;
+      }
+    }
+    expect(side, greaterThanOrEqualTo(0));
+    expect(faceAround(c, side).planar, isFalse);
   });
 }
