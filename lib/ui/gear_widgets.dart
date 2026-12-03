@@ -568,7 +568,10 @@ class _GearViewerState extends State<GearViewer> {
           _pan += d.focalPointDelta;
         } else {
           _yaw += d.focalPointDelta.dx * 0.01;
-          _pitch = (_pitch - d.focalPointDelta.dy * 0.01).clamp(-1.5, 1.5);
+          // a full turn: no stop at the side, the part can be seen from below
+          _pitch -= d.focalPointDelta.dy * 0.01;
+          if (_pitch > math.pi) _pitch -= 2 * math.pi;
+          if (_pitch < -math.pi) _pitch += 2 * math.pi;
         }
       }),
       child: CustomPaint(
@@ -641,10 +644,11 @@ class _ViewerPainter extends CustomPainter {
       final (nx, ny, nz) = rot(normals[i * 3].toDouble(),
           normals[i * 3 + 1].toDouble(), normals[i * 3 + 2].toDouble());
       if (nz <= 0) continue; // faces turned away
+      if (i < plateTris && cp < 0) continue; // seen from below, the plate would hide the part
       final (_, _, dz) = rot(centres[i * 3].toDouble(),
           centres[i * 3 + 1].toDouble(), centres[i * 3 + 2].toDouble());
-      // the plate is one big flat piece under the part: drawn first from above (last from below), not sorted with the small triangles
-      depth[i] = i < plateTris ? (pitch >= 0 ? -1e9 : 1e9) : dz;
+      // the plate is one big flat piece under the part: drawn first, not sorted with the small triangles
+      depth[i] = i < plateTris ? -1e9 : dz;
       shade[i] = 0.28 +
           0.72 * math.max(0, nx * light.$1 + ny * light.$2 + nz * light.$3);
       order.add(i);
