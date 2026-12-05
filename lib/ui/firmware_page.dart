@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../ble/caliper_client.dart';
+import '../ble/firmware_source.dart';
 import '../ble/ota.dart';
 import 'connection_chip.dart';
 
@@ -32,6 +33,32 @@ class _FirmwarePageState extends State<FirmwarePage> {
 
   CaliperClient get _client => widget.client;
 
+  bool _fetching = false;
+  String? _fetchError;
+  String? _origin; // where the chosen image comes from ("release v1.2.0"), null for a file picked by hand
+
+  /// The latest firmware from GitHub, whatever the version now installed (the same one can be installed again).
+  Future<void> _fetchLatest() async {
+    setState(() {
+      _fetching = true;
+      _fetchError = null;
+    });
+    try {
+      final f = await FirmwareSource().fetchLatest();
+      if (!mounted) return;
+      setState(() {
+        _fileName = f.name;
+        _image = f.bytes;
+        _origin = f.label;
+        _problem = checkImage(f.bytes);
+      });
+    } on FirmwareDownloadException catch (e) {
+      if (mounted) setState(() => _fetchError = e.message);
+    } finally {
+      if (mounted) setState(() => _fetching = false);
+    }
+  }
+
   Future<void> _pick() async {
     final f = await FilePicker.pickFile(
         dialogTitle: 'Firmware du Caliper (.bin)');
@@ -46,6 +73,7 @@ class _FirmwarePageState extends State<FirmwarePage> {
     setState(() {
       _fileName = f.name;
       _image = bytes;
+      _origin = null;
       _problem = bytes == null
           ? 'Fichier illisible.'
           : checkImage(bytes);
@@ -196,6 +224,19 @@ class _FirmwarePageState extends State<FirmwarePage> {
         ),
       ),
       const SizedBox(height: 12),
+      FilledButton.tonalIcon(
+        onPressed: _fetching ? null : _fetchLatest,
+        icon: _fetching
+            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.cloud_download_outlined),
+        label: Text(_fetching ? 'Telechargement...' : 'Telecharger la derniere version (GitHub)'),
+      ),
+      if (_fetchError != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(_fetchError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        ),
+      const SizedBox(height: 8),
       OutlinedButton.icon(
         onPressed: _pick,
         icon: const Icon(Icons.folder_open),
@@ -205,7 +246,9 @@ class _FirmwarePageState extends State<FirmwarePage> {
       ),
       if (_fileName != null) ...[
         const SizedBox(height: 8),
-        Text(_fileName!, style: text.titleSmall),
+        Text(_origin == null ? _fileName! : '${_fileName!}  ($_origin)', style: text.titleSmall),
+        if (_origin != null)
+          Text('On peut l\'installer meme si le Caliper a deja cette version.', style: text.bodySmall),
         if (image != null)
           Text(
               '${(image.length / 1024).toStringAsFixed(0)} Ko   -   controle ${crc32(image).toRadixString(16).padLeft(8, '0').toUpperCase()}',
