@@ -645,9 +645,44 @@ class _PlatePageState extends State<PlatePage> {
         ? _plateMesh(plan, eff, thickness)
         : null;
     String n(double v) => v.toStringAsFixed(2);
+    final aligned = problems.isEmpty ? plan.alignments(eff) : const <HoleAlignment>[];
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        for (final al in aligned)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    const Icon(Icons.vertical_align_center, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(al.message())),
+                  ]),
+                  if (al.spread > 0.005) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                        'Tu as mesure ${al.letters.map((l) => '$l ${n(eff[l]!)}').join(', ')} : '
+                        '${n(al.spread)} mm d\'ecart, probablement le meme chiffre.',
+                        style: text.bodySmall),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () => setState(() {
+                          for (final l in al.letters) {
+                            _values[l] = al.mean;
+                          }
+                        }),
+                        child: Text('Mettre tous a ${n(al.mean)} mm'),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
         if (problems.isNotEmpty)
           Card(
             color: Theme.of(context).colorScheme.errorContainer,

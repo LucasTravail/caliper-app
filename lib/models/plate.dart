@@ -569,6 +569,46 @@ class PlatePlan {
     return out;
   }
 
+  /// Holes the user measured one by one that turn out to sit at (nearly) the same distance from the same side of the plate:
+  /// "ces trous sont alignes". Only a notice at the end, so the user can set them to one common value. Holes declared
+  /// identical (their position was copied) and measures further apart than [tol] mm are left out.
+  List<HoleAlignment> alignments(Map<String, double> v, {double tol = 0.3}) {
+    // (axis, side) -> entries (hole index, letter, value)
+    final buckets = <(MeasureKind, bool), List<(int, String, double)>>{};
+    for (final it in items) {
+      if (it.hole < 0 || source.containsKey(it.hole)) continue;
+      if (it.kind != MeasureKind.edgeX && it.kind != MeasureKind.edgeY) continue;
+      final val = v[it.letter];
+      if (val == null) continue;
+      final h = plate.holes[it.hole];
+      final near = it.kind == MeasureKind.edgeX ? h.cx < 0.5 : h.cy < 0.5;
+      buckets.putIfAbsent((it.kind, near), () => []).add((it.hole, it.letter, val));
+    }
+    final out = <HoleAlignment>[];
+    buckets.forEach((key, list) {
+      list.sort((a, b) => a.$3.compareTo(b.$3));
+      var start = 0;
+      for (var i = 1; i <= list.length; i++) {
+        if (i < list.length && list[i].$3 - list[i - 1].$3 <= tol) continue;
+        final run = list.sublist(start, i);
+        start = i;
+        if (run.length < 2) continue;
+        final spread = run.last.$3 - run.first.$3; // run is sorted by value here
+        run.sort((a, b) => a.$1.compareTo(b.$1));
+        out.add(HoleAlignment(
+          holes: [for (final e in run) e.$1],
+          letters: [for (final e in run) e.$2],
+          vertical: key.$1 == MeasureKind.edgeX,
+          nearFirstSide: key.$2,
+          mean: run.fold<double>(0, (a, e) => a + e.$3) / run.length,
+          spread: spread,
+        ));
+      }
+    });
+    out.sort((a, b) => a.holes.first.compareTo(b.holes.first));
+    return out;
+  }
+
   /// (x0, y0, x1, y1) of a hole in mm (origin bottom-left), or null if a measure is missing.
   (double, double, double, double)? _holeRect(
       int i, Map<String, double> v, double w, double h) {
@@ -679,5 +719,46 @@ class PlatePlan {
       }
     }
     return out;
+  }
+}
+
+/// Several holes at (nearly) the same distance from one side of the plate, found among the measures ([PlatePlan.alignments]).
+class HoleAlignment {
+  const HoleAlignment({
+    required this.holes,
+    required this.letters,
+    required this.vertical,
+    required this.nearFirstSide,
+    required this.mean,
+    required this.spread,
+  });
+
+  /// Indices of the holes, and the letters of their measure of the distance to that side.
+  final List<int> holes;
+  final List<String> letters;
+
+  /// True: same distance to the left / right side (the holes are on a vertical line). False: to the top / bottom side.
+  final bool vertical;
+
+  /// True for the left (or top) side, false for the right (or bottom) one.
+  final bool nearFirstSide;
+
+  /// The mean of the measures (mm) and the gap between the smallest and the largest one.
+  final double mean;
+  final double spread;
+
+  String get side => vertical
+      ? (nearFirstSide ? 'du bord gauche' : 'du bord droit')
+      : (nearFirstSide ? 'du bord haut' : 'du bord bas');
+
+  /// "Les trous 1, 2 et 3 sont a la meme distance du bord gauche (12,40 mm) : ils sont alignes en hauteur."
+  String message() {
+    final n = holes.map((k) => k + 1).toList();
+    final list = n.length == 2
+        ? '${n[0]} et ${n[1]}'
+        : '${n.sublist(0, n.length - 1).join(', ')} et ${n.last}';
+    final m = mean.toStringAsFixed(2).replaceAll('.', ',');
+    final line = vertical ? 'sur une meme ligne verticale' : 'sur une meme ligne horizontale';
+    return 'Les trous $list sont a la meme distance $side ($m mm) : ils sont $line.';
   }
 }
