@@ -33,6 +33,7 @@ flutter:
   assets:
     - assets/references/
     - assets/images/
+    - assets/products/
   fonts:
     - family: Orbitron
       fonts:

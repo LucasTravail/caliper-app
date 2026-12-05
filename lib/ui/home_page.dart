@@ -15,6 +15,7 @@ import 'linea_brand.dart';
 import 'gear_page.dart';
 import 'plate_page.dart';
 import 'premium.dart';
+import 'products_page.dart';
 
 /// First screen: the live measurement with zero / unit / beep, and the tools of the app.
 class HomePage extends StatelessWidget {
@@ -53,8 +54,6 @@ class HomePage extends StatelessWidget {
         final scheme = Theme.of(context).colorScheme;
         final text = Theme.of(context).textTheme;
         final m = client.last;
-        final busy = client.state == LinkState.scanning ||
-            client.state == LinkState.connecting;
         return Scaffold(
           appBar: AppBar(
             // the Linea logo: the bars and the name (the model line is left out here: the room is for the buttons)
@@ -109,29 +108,31 @@ class HomePage extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (!client.isLive) ...[
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: busy ? null : client.connect,
-                    icon: const Icon(Icons.bluetooth_searching),
-                    label: Text(busy ? 'Patientez...' : 'Connecter le Caliper'),
-                  ),
-                ],
+                const SizedBox(height: 12),
+                _ProductsBanner(onTap: () => _open(context, const ProductsPage())),
                 const SizedBox(height: 20),
                 Text('Outils', style: text.titleMedium),
                 const SizedBox(height: 4),
-                _Tool(
-                  tool: ToolKind.bearing,
-                  title: 'Roulements',
-                  subtitle: 'Mesurez, trouvez la reference normalisee.',
-                  onTap: () =>
-                      _open(context, BearingFinderPage(client: client)),
+                _ToolGroup(
+                  icon: Icons.manage_search,
+                  title: 'Trouver une piece',
+                  subtitle: 'Roulements, ressorts, joints, courroies.',
+                  items: [
+                    _GroupItem(ToolKind.bearing, 'Roulements', 'Mesurez, trouvez la reference normalisee.',
+                        () => _open(context, BearingFinderPage(client: client))),
+                    _GroupItem(ToolKind.spring, 'Ressorts', 'Raideur, course, fil.',
+                        () => _open(context, CatalogPage(client: client, kind: CatKind.springs))),
+                    _GroupItem(ToolKind.seal, 'Joints', 'Toriques et joints a levre.',
+                        () => _open(context, CatalogPage(client: client, kind: CatKind.seals))),
+                    _GroupItem(ToolKind.belt, 'Courroies', 'Crantees, trapezoidales, Poly-V.',
+                        () => _open(context, CatalogPage(client: client, kind: CatKind.belts))),
+                  ],
                 ),
                 _Tool(
                   tool: ToolKind.gear,
                   title: 'Pignons',
                   subtitle: 'Droit ou helicoidal : module, vue 3D, export.',
-                  premium: 'IA',
+                  premium: 'VIP',
                   onTap: () => _open(context, GearPage(client: client)),
                 ),
                 _Tool(
@@ -139,35 +140,15 @@ class HomePage extends StatelessWidget {
                   title: 'Plaques',
                   subtitle:
                       'Photo, plan DXF, piece 3D : une plaque devient un plan.',
-                  premium: 'PREMIUM',
+                  premium: 'VIP',
                   onTap: () => _open(context, PlatePage(client: client)),
                 ),
                 _Tool(
-                  tool: ToolKind.spring,
-                  title: 'Ressorts',
-                  subtitle: 'Raideur, course, fil.',
-                  onTap: () => _open(context,
-                      CatalogPage(client: client, kind: CatKind.springs)),
-                ),
-                _Tool(
-                  tool: ToolKind.seal,
-                  title: 'Joints',
-                  subtitle: 'Toriques et joints a levre.',
-                  onTap: () => _open(context,
-                      CatalogPage(client: client, kind: CatKind.seals)),
-                ),
-                _Tool(
-                  tool: ToolKind.belt,
-                  title: 'Courroies',
-                  subtitle: 'Crantees, trapezoidales, Poly-V.',
-                  onTap: () => _open(context,
-                      CatalogPage(client: client, kind: CatKind.belts)),
-                ),
-                _Tool(
                   tool: ToolKind.box,
-                  title: 'Faire une boite',
-                  subtitle: 'Decrivez-la, l\'IA vous guide.',
-                  premium: 'IA',
+                  title: 'Modelisation 3D',
+                  subtitle: 'Decrivez la piece, l\'IA vous guide.',
+                  premium: 'VIP',
+                  tag: 'BETA',
                   onTap: () => _open(context, BoxPage(client: client, printer: printer)),
                 ),
                 _Tool(
@@ -193,13 +174,17 @@ class _Tool extends StatelessWidget {
       required this.title,
       required this.subtitle,
       required this.onTap,
-      this.premium});
+      this.premium,
+      this.tag});
 
   final IconData? icon;
   final ToolKind? tool;
   final String title, subtitle;
   final VoidCallback onTap;
   final String? premium;
+
+  /// A small outlined tag after the title (BETA).
+  final String? tag;
 
   @override
   Widget build(BuildContext context) {
@@ -265,6 +250,7 @@ class _Tool extends StatelessWidget {
                             const SizedBox(width: 8),
                             PremiumBadge(label: premium!, compact: true)
                           ],
+                          if (tag != null) ...[const SizedBox(width: 6), _Tag(tag!)],
                         ],
                       ),
                       const SizedBox(height: 2),
@@ -277,6 +263,148 @@ class _Tool extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A small outlined tag (BETA) next to a title.
+class _Tag extends StatelessWidget {
+  const _Tag(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(border: Border.all(color: c), borderRadius: BorderRadius.circular(20)),
+      child: Text(label, style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: c)),
+    );
+  }
+}
+
+/// One tool inside a group.
+class _GroupItem {
+  const _GroupItem(this.tool, this.title, this.subtitle, this.onTap);
+  final ToolKind tool;
+  final String title, subtitle;
+  final VoidCallback onTap;
+}
+
+/// A single card for several related tools: it opens in place and shows them one under the other.
+class _ToolGroup extends StatefulWidget {
+  const _ToolGroup({required this.icon, required this.title, required this.subtitle, required this.items});
+
+  final IconData icon;
+  final String title, subtitle;
+  final List<_GroupItem> items;
+
+  @override
+  State<_ToolGroup> createState() => _ToolGroupState();
+}
+
+class _ToolGroupState extends State<_ToolGroup> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        color: scheme.surfaceContainerHigh,
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          children: [
+            InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => setState(() => _open = !_open),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        gradient: LinearGradient(colors: [scheme.primary.withValues(alpha: 0.9), scheme.primary.withValues(alpha: 0.55)]),
+                      ),
+                      child: Icon(widget.icon, size: 28, color: scheme.onPrimary),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(widget.title, style: text.titleMedium),
+                          const SizedBox(height: 2),
+                          Text(widget.subtitle, style: text.bodySmall),
+                        ],
+                      ),
+                    ),
+                    AnimatedRotation(
+                        turns: _open ? 0.25 : 0, duration: const Duration(milliseconds: 180), child: const Icon(Icons.chevron_right)),
+                  ],
+                ),
+              ),
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              alignment: Alignment.topCenter,
+              child: _open
+                  ? Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                      child: Column(
+                        children: [
+                          Divider(color: scheme.outlineVariant.withValues(alpha: 0.5), height: 1),
+                          for (final it in widget.items)
+                            InkWell(
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: it.onTap,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 40,
+                                      height: 40,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(12),
+                                        color: scheme.primary.withValues(alpha: 0.25),
+                                      ),
+                                      child: Center(child: ToolIcon(it.tool, size: 24, color: scheme.primary)),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(it.title, style: text.titleSmall),
+                                          Text(it.subtitle, style: text.bodySmall),
+                                        ],
+                                      ),
+                                    ),
+                                    const Icon(Icons.chevron_right, size: 20),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
+          ],
         ),
       ),
     );
@@ -339,6 +467,70 @@ class _LogoButtonState extends State<_LogoButton> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The banner that opens the products: the photo of the caliper behind, the title and an arrow, with a blue glow.
+class _ProductsBanner extends StatelessWidget {
+  const _ProductsBanner({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 96,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [BoxShadow(color: kLineaBlue.withValues(alpha: 0.45), blurRadius: 18)],
+      ),
+      // the border is drawn over the photo (a border in `decoration` would be hidden behind it, and the corners would look square)
+      foregroundDecoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: kLineaLightBlue.withValues(alpha: 0.6), width: 1.2),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(fit: StackFit.expand, children: [
+        Image.asset('assets/products/linea150.jpg', fit: BoxFit.cover, alignment: const Alignment(0, 0.1)),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(colors: [
+              Colors.black.withValues(alpha: 0.78),
+              Colors.black.withValues(alpha: 0.15),
+            ]),
+          ),
+        ),
+        Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Row(children: [
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Nos produits',
+                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white)),
+                      Text('Toute la gamme Linea',
+                          style: TextStyle(fontSize: 13, color: Colors.white.withValues(alpha: 0.85))),
+                    ],
+                  ),
+                ),
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: const BoxDecoration(color: kLineaBlue, shape: BoxShape.circle),
+                  child: const Icon(Icons.arrow_forward, color: Colors.white),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ]),
     );
   }
 }

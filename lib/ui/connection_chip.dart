@@ -77,23 +77,48 @@ class ConnectionChip extends StatelessWidget {
           LinkState.choosing => 'Choisir',
           LinkState.idle => 'Non connecte',
         };
+        if (s == LinkState.idle) {
+          // not connected: a real button, to be pressed to connect (a long press opens the details, with the firmware update)
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: GestureDetector(
+              onLongPress: () => showCaliperSheet(context, client),
+              child: FilledButton.icon(
+                onPressed: client.connect,
+                style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 12)),
+                icon: const Icon(Icons.bluetooth, size: 18),
+                label: const Text('Connecter',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            ),
+          );
+        }
         return Padding(
           padding: const EdgeInsets.only(right: 8),
-          child: ActionChip(
-            visualDensity: VisualDensity.compact,
-            onPressed: () => showCaliperSheet(context, client),
-            avatar: busy
-                ? const SizedBox(
-                    width: 12,
-                    height: 12,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                : Icon(Icons.circle, size: 12, color: _stateColor(s)),
-            label: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 150),
-              child: Text(
-                // the battery and the rest are in the sheet that opens on a tap
-                label,
-                overflow: TextOverflow.ellipsis,
+          child: GestureDetector(
+            onLongPress: () => showCaliperSheet(context, client),
+            child: ActionChip(
+              visualDensity: VisualDensity.compact,
+              // not connected: a tap connects at once; otherwise (connected, several found, demo) it opens the details, with the
+              // firmware update. A long press always opens the details.
+              onPressed: s == LinkState.idle
+                  ? client.connect
+                  : () => showCaliperSheet(context, client),
+              avatar: busy
+                  ? const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : Icon(Icons.circle, size: 12, color: _stateColor(s)),
+              label: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 150),
+                child: Text(
+                  // the battery and the rest are in the sheet that opens on a tap
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
           ),
@@ -240,7 +265,8 @@ class _CaliperSheet extends StatelessWidget {
                       : null,
                   icon: const Icon(Icons.system_update),
                   label: const Text('Mettre a jour le firmware'),
-                ),              ],
+                ),
+              ],
             ),
           ),
         );

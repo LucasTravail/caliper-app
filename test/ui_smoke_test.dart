@@ -111,7 +111,7 @@ void main() {
   testWidgets(
       'home: tools, premium badges, connection chip; the VIP button opens the premium page',
       (tester) async {
-    tester.view.physicalSize = const Size(1080, 2640);
+    tester.view.physicalSize = const Size(1080, 3400);
     tester.view.devicePixelRatio = 2.75;
     addTearDown(tester.view.reset);
     final client = CaliperClient();
@@ -119,36 +119,38 @@ void main() {
     await tester.pumpWidget(
         MaterialApp(theme: ThemeData.dark(), home: HomePage(client: client)));
 
+    expect(find.text('Trouver une piece'), findsOneWidget);
+    expect(find.text('Roulements'), findsNothing);
+    await tester.tap(find.text('Trouver une piece'));
+    await tester.pumpAndSettle();
     expect(find.text('Roulements'), findsOneWidget);
     expect(find.text('Pignons'), findsOneWidget);
     expect(find.text('Plaques'), findsOneWidget);
     for (final t in ['Ressorts', 'Joints', 'Courroies']) {
       expect(find.text(t), findsOneWidget);
     }
-    await tester.scrollUntilVisible(find.text('Faire une boite'), 200,
+    await tester.scrollUntilVisible(find.text('Modelisation 3D'), 200,
         scrollable: find.byType(Scrollable).first);
-    expect(find.text('Faire une boite'), findsOneWidget);
+    expect(find.text('Modelisation 3D'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Ma bibliotheque'), 200,
         scrollable: find.byType(Scrollable).first);
     expect(find.text('Ma bibliotheque'), findsOneWidget);
     expect(find.text('Non connecte'),
         findsWidgets); // the chip and the status line
-    expect(find.text('VIP'), findsOneWidget);
+    expect(find.text('VIP'), findsNWidgets(4));
     {
       final ex = tester.takeException();
       expect(ex, isNull, reason: '$ex');
     }
 
-    await tester.tap(find.text('VIP'));
+    await tester.tap(find.text('VIP').last);
     await tester.pumpAndSettle();
     expect(find.text('Caliper Premium'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Votre consommation d\'IA'), 300,
         scrollable: find.byType(Scrollable).first);
     expect(find.text('Votre consommation d\'IA'), findsOneWidget);
-    await tester.scrollUntilVisible(
-        find.textContaining('Version de demonstration'), 300,
-        scrollable: find.byType(Scrollable).first);
-    expect(find.textContaining('Version de demonstration'), findsOneWidget);
+    expect(find.text('Atelier'), findsOneWidget);
+    expect(find.textContaining('Version de demonstration'), findsNothing);
     {
       final ex = tester.takeException();
       expect(ex, isNull, reason: '$ex');
@@ -157,7 +159,7 @@ void main() {
 
   testWidgets('the premium page shows the money spent on the AI',
       (tester) async {
-    tester.view.physicalSize = const Size(1080, 2640);
+    tester.view.physicalSize = const Size(1080, 3400);
     tester.view.devicePixelRatio = 2.75;
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({

@@ -131,7 +131,7 @@ class _BoxPageState extends State<BoxPage> {
 
   // ---- the project ----
 
-  String get _title => _name.text.trim().isEmpty ? 'Faire une boite' : _name.text.trim();
+  String get _title => _name.text.trim().isEmpty ? 'Modelisation 3D' : _name.text.trim();
 
   Future<void> _save({bool say = false}) async {
     if (_name.text.trim().isEmpty) {
@@ -240,9 +240,14 @@ class _BoxPageState extends State<BoxPage> {
     return lines.join('\n');
   }
 
-  Future<void> _send() async {
+  /// How many times in a row the assistant was asked to correct a plan that could not be built (reset by the user's own messages).
+  int _fixTries = 0;
+
+  /// [auto] is a message the app sends by itself (the reason why the plan could not be built), not typed by the user.
+  Future<void> _send({String? auto}) async {
     if (_busy) return;
-    final text = _compose();
+    if (auto == null) _fixTries = 0;
+    final text = auto ?? _compose();
     if (text.isEmpty && _photos.isEmpty) return;
     var key = await ApiKeyStore.read();
     if (key == null) {
@@ -269,7 +274,7 @@ class _BoxPageState extends State<BoxPage> {
       _error = null;
       _log.add(_Bubble(
           true,
-          (text.isEmpty ? '(photos)' : text) +
+          (auto != null ? '(La boite ne tient pas : je demande une correction a l\'IA.)' : (text.isEmpty ? '(photos)' : text)) +
               (faceNames.isEmpty ? '' : '\n(${faceNames.length} face${faceNames.length > 1 ? 's' : ''} : ${faceNames.join(' ; ')})'),
           photos: photos.length));
       _clearFaces();
@@ -311,25 +316,55 @@ class _BoxPageState extends State<BoxPage> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    // a plan that cannot be built (a board touching a post, a tab too thin...): the assistant gets the reason and corrects it, twice at most
+    if (mounted && _spec != null && _problems.isNotEmpty && _fixTries < 2) {
+      _fixTries++;
+      await _send(
+          auto: '[L\'application n\'a pas pu construire la boite : ${_problems.join(' ')} Corrige la spec (sans redemander les mesures deja donnees).]');
+    }
   }
 
-  /// Builds the 3D parts of [spec] (or lists why not) and keeps them for the screen.
+  /// Builds the 3D parts of [spec] (or lists why not) and keeps them for the screen. A box with rounded corners or sunk screw heads
+  /// is built as a free-form solid, in the background (a few seconds); a square one at once.
   void _setSpec(BoxSpec spec) {
-    var problems = spec.problems();
-    BoxParts? parts;
-    GearMesh? preview;
-    if (problems.isEmpty) {
-      try {
-        parts = buildBox(spec);
-        preview = boxPreview(parts, spec);
-      } catch (e) {
-        problems = ['$e'];
-      }
-    }
+    final problems = spec.problems();
     _spec = spec;
-    _parts = parts;
-    _preview = preview;
     _problems = problems;
+    if (problems.isNotEmpty) {
+      _parts = null;
+      _preview = null;
+      return;
+    }
+    if (spec.needsDesign) {
+      _building = true;
+      _buildDesigned(spec);
+      return;
+    }
+    try {
+      _parts = buildBox(spec);
+      _preview = boxPreview(_parts!, spec);
+    } catch (e) {
+      _parts = null;
+      _preview = null;
+      _problems = ['$e'];
+    }
+  }
+
+  Future<void> _buildDesigned(BoxSpec spec) async {
+    BoxParts? parts;
+    String? error;
+    try {
+      parts = await compute(_designIn, spec);
+    } catch (e) {
+      error = '$e'.replaceFirst('Bad state: ', '');
+    }
+    if (!mounted || !identical(_spec, spec)) return;
+    setState(() {
+      _building = false;
+      _parts = parts;
+      _preview = parts == null ? null : boxPreviewOf(parts, designed: true);
+      if (error != null) _problems = [error];
+    });
   }
 
   /// Builds a free-form part in the background (it takes a few seconds for a big one) and shows it when done.
@@ -606,6 +641,18 @@ class _BoxPageState extends State<BoxPage> {
   List<BoxQuestion> get _measureQuestions =>
       [for (final q in _reply?.questions ?? const <BoxQuestion>[]) if (q.isMeasure) q];
 
+  /// The board with the arrow to measure; when that arrow is small on the whole board, a close-up under it shows exactly what to
+  /// measure, and a frame on the board shows where the close-up is.
+  Widget _boardDiagram(BoardLayout layout, List<MeasureArrow?> arrows, int i) {
+    final zoom = BoardSchematic.closeUp(layout, arrows[i]!);
+    if (zoom == null) return BoardSchematic(layout: layout, arrows: arrows, current: i, height: 230);
+    return Column(children: [
+      BoardSchematic(layout: layout, arrows: arrows, current: i, height: 150, mark: zoom),
+      const SizedBox(height: 6),
+      BoardSchematic(layout: layout, arrows: arrows, current: i, height: 260, view: zoom),
+    ]);
+  }
+
   List<MeasureArrow?> get _arrows => [for (final q in _measureQuestions) q.arrow];
 
   /// Measures every `measure` question with the Caliper, one after the other: the flat view shows the current one.
@@ -633,8 +680,7 @@ class _BoxPageState extends State<BoxPage> {
                       ? 'Mesurez la cote du dessin.'
                       : 'Mesurez la fleche bleue du plan.',
                   diagram: (ctx) => layout != null && qs[i].arrow != null
-                      ? BoardSchematic(
-                          layout: layout, arrows: arrows, current: i, height: 230)
+                      ? _boardDiagram(layout, arrows, i)
                       : FigureDiagram(figure: qs[i].figure, letter: String.fromCharCode(65 + i)),
                 ),
             ],
@@ -995,8 +1041,9 @@ class _BoxPageState extends State<BoxPage> {
             const SizedBox(height: 8),
             if (_problems.isNotEmpty)
               Text(_problems.join('\n'), style: TextStyle(color: scheme.error))
-            else if (_preview != null) ...[
-              GearViewer(mesh: _preview!, height: 240, yaw: 0.6, pitch: 0.9),
+            else if (_preview != null || _building) ...[
+              if (_building) const LinearProgressIndicator(),
+              if (_preview != null) GearViewer(mesh: _preview!, height: 240, yaw: 0.6, pitch: 0.9),
               const SizedBox(height: 8),
               Row(children: [
                 Expanded(
@@ -1264,3 +1311,5 @@ class _BoxPageState extends State<BoxPage> {
 }
 
 SolidResult _buildSolidIn(String text) => buildSolid(text);
+
+BoxParts _designIn(BoxSpec spec) => buildBoxDesigned(spec);

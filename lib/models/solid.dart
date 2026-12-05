@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'gear.dart' show GearMesh;
+import 'text_strokes.dart';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Free-form solids. The assistant describes a part as a short program of shapes combined together (the way a CAD sketch is made
@@ -16,6 +17,7 @@ import 'gear.dart' show GearMesh;
 // Shapes: box (s, round), cyl (r, h, round), cone (r bottom, r2 top, h), sphere (r), ell (s: an ellipsoid), capsule (r, h total
 // length, axis), torus (rb big radius, r tube radius, axis), ext (pts=x,y/x,y/... a polygon, z0=, z1= the extrusion).
 // Any shape: c=x,y,z  rx= ry= rz= (degrees, around its centre)  k= (smooth blend radius with what is already there).
+// Lettering: - text c=x,y,z size=4 txt=BOOT plane=top d=0.5 engraves capitals (+ text: raised); see text_strokes.dart.
 // Lines starting with # are comments.
 
 /// What went wrong in a text, or the pieces built from it.
@@ -161,6 +163,7 @@ class _Part {
 List<_Part> _parse(String text, List<String> problems) {
   final parts = <_Part>[];
   var lineNo = 0;
+  text = expandTexts(text);
   for (var raw in text.split(RegExp(r'[\r\n]+'))) {
     lineNo++;
     raw = raw.trim();

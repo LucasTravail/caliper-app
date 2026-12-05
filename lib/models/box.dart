@@ -4,24 +4,38 @@ import 'dart:ui' show Offset;
 
 import 'gear.dart' show GearMesh;
 import 'plate_mesh.dart';
+import 'solid.dart';
+import 'text_strokes.dart';
 
 /// Screw sizes: the hole to drill for a thread-forming screw, the clearance hole, the hole of a heat-set insert,
 /// and the pocket of a nut (width across the flats, thickness).
 class ScrewSize {
   const ScrewSize(this.name, this.tap, this.clearance, this.insert, this.nutFlats,
-      this.nutThick, this.head);
+      this.nutThick, this.head, this.headH);
   final String name;
-  final double tap, clearance, insert, nutFlats, nutThick, head;
 
-  static const m2 = ScrewSize('M2', 1.6, 2.4, 3.2, 4.0, 1.6, 3.8);
-  static const m25 = ScrewSize('M2.5', 2.05, 2.9, 3.6, 5.0, 2.0, 4.7);
-  static const m3 = ScrewSize('M3', 2.5, 3.4, 4.2, 5.5, 2.4, 5.6);
-  static const m4 = ScrewSize('M4', 3.3, 4.5, 5.6, 7.0, 3.2, 7.5);
+  /// [head] and [headH]: diameter and height of a cylindrical screw head.
+  final double tap, clearance, insert, nutFlats, nutThick, head, headH;
+
+  static const m2 = ScrewSize('M2', 1.6, 2.4, 3.2, 4.0, 1.6, 3.8, 2.0);
+  static const m25 = ScrewSize('M2.5', 2.05, 2.9, 3.6, 5.0, 2.0, 4.7, 2.5);
+  static const m3 = ScrewSize('M3', 2.5, 3.4, 4.2, 5.5, 2.4, 5.6, 3.0);
+  static const m4 = ScrewSize('M4', 3.3, 4.5, 5.6, 7.0, 3.2, 7.5, 4.0);
   static const all = [m2, m25, m3, m4];
 
   static ScrewSize byName(String? n) =>
       all.firstWhere((s) => s.name == n, orElse: () => m3);
 }
+
+/// How the lid screws show on the lid: heads on top of it, heads sunk in a cylindrical recess (cylinder-head screws), or in a cone
+/// (countersunk screws).
+enum Head { visible, counterbore, countersunk }
+
+Head headByName(String? n) => switch (n) {
+      'counterbore' => Head.counterbore,
+      'countersunk' => Head.countersunk,
+      _ => Head.visible,
+    };
 
 /// How a screw is held in its post.
 enum Fixing { selfTap, insert, nut }
@@ -77,19 +91,69 @@ class Cutout {
 /// [hole] the diameter of the screw hole (round end, centred in it).
 class Ear {
   const Ear(this.side, this.u,
-      {this.w = 16, this.depth = 12, this.thickness = 3, this.hole = 4.5});
+      {this.w = 16,
+      this.depth = 12,
+      this.thickness = 3,
+      this.hole = 4.5,
+      this.head = 0,
+      this.inside = false,
+      this.onLid = false});
 
   final String side;
   final double u, w, depth, thickness, hole;
 
-  Map<String, dynamic> toJson() =>
-      {'side': side, 'u': u, 'w': w, 'depth': depth, 'thickness': thickness, 'hole': hole};
+  /// Diameter of a countersunk screw head (0 = a plain hole, for round-head screws that sit on top).
+  final double head;
+
+  /// The tab is inside the box (a pad on the floor, against the wall) instead of sticking out of it.
+  final bool inside;
+
+  /// The tab belongs to the lid, not to the base.
+  final bool onLid;
+
+  /// Depth of the countersink for [head] (90 degrees).
+  double get sinkDepth => head > hole ? (head - hole) / 2 : 0;
+
+  Map<String, dynamic> toJson() => {
+        'side': side,
+        'u': u,
+        'w': w,
+        'depth': depth,
+        'thickness': thickness,
+        'hole': hole,
+        'head': head,
+        'inside': inside,
+        'lid': onLid,
+      };
 
   factory Ear.fromJson(Map<String, dynamic> j) {
     double d(String k, double def) => (j[k] as num?)?.toDouble() ?? def;
     return Ear((j['side'] ?? 'left').toString(), d('u', 0),
-        w: d('w', 16), depth: d('depth', 12), thickness: d('thickness', 3), hole: d('hole', 4.5));
+        w: d('w', 16),
+        depth: d('depth', 12),
+        thickness: d('thickness', 3),
+        hole: d('hole', 4.5),
+        head: d('head', 0),
+        inside: j['inside'] == true,
+        onLid: j['lid'] == true);
   }
+}
+
+/// Lettering on a face. [face] as for the openings (`top` is the lid); [u] and [v] the middle of the text, measured like an opening
+/// (along the face from the left as seen from outside; for a wall, the height above the inside of the floor; for the lid, the
+/// distance from the front edge); [size] the height of the capitals; [raised] makes it stand out instead of being engraved.
+class Label {
+  const Label(this.face, this.u, this.v, this.size, this.text, {this.raised = false});
+  final String face;
+  final double u, v, size;
+  final String text;
+  final bool raised;
+
+  Map<String, dynamic> toJson() => {'face': face, 'u': u, 'v': v, 'size': size, 'text': text, 'raised': raised};
+
+  factory Label.fromJson(Map<String, dynamic> j) => Label((j['face'] ?? 'top').toString(), (j['u'] as num?)?.toDouble() ?? 0,
+      (j['v'] as num?)?.toDouble() ?? 0, (j['size'] as num?)?.toDouble() ?? 4, (j['text'] ?? '').toString(),
+      raised: j['raised'] == true);
 }
 
 /// A screw hole of a circuit board, measured from its lower left corner (seen from above, connectors toward the front).
@@ -138,7 +202,19 @@ class BoxSpec {
     this.board,
     this.cutouts = const [],
     this.ears = const [],
+    this.corner = 0,
+    this.head = Head.visible,
+    this.labels = const [],
   });
+
+  /// Lettering (engraved or raised) on the faces.
+  final List<Label> labels;
+
+  /// Outer radius of the vertical corners (0 = square). The faces that lie on the print bed are never rounded.
+  final double corner;
+
+  /// How the lid screws sit in the lid.
+  final Head head;
 
   /// Inside of the box: width (X), depth (Y), height (Z, floor to lid).
   final double width, depth, height;
@@ -153,6 +229,9 @@ class BoxSpec {
 
   /// Mounting tabs outside the box.
   final List<Ear> ears;
+
+  /// The plan needs the designed builder (rounded corners, sunk screw heads, countersunk, inside or lid tabs).
+  bool get needsDesign => corner > 0 || head != Head.visible || labels.isNotEmpty || ears.any((e) => e.head > 0 || e.inside || e.onLid);
 
   double get outerWidth => width + 2 * wall;
   double get outerDepth => depth + 2 * wall;
@@ -214,6 +293,59 @@ class BoxSpec {
       if (e != null) out.add(e);
     }
     out.addAll(_earProblems());
+    out.addAll(_labelProblems());
+    if (lidScrews && head == Head.counterbore && lid < screw.headH + 0.8) {
+      out.add('Le couvercle est trop fin pour noyer la tete des vis : ${(screw.headH + 0.8).toStringAsFixed(1)} mm au minimum.');
+    }
+    if (lidScrews && head == Head.countersunk && lid < (screw.head - screw.clearance) / 2 + 0.8) {
+      out.add('Le couvercle est trop fin pour des vis fraisees : ${((screw.head - screw.clearance) / 2 + 0.8).toStringAsFixed(1)} mm au minimum.');
+    }
+    return out;
+  }
+
+  List<String> _labelProblems() {
+    final out = <String>[];
+    if (labels.length > 12) out.add('Trop de textes (12 au maximum).');
+    for (final l in labels) {
+      if (!const ['top', 'front', 'back', 'left', 'right'].contains(l.face)) {
+        out.add('Face inconnue pour le texte « ${l.text} » (top, front, back, left ou right).');
+        continue;
+      }
+      if (l.text.trim().isEmpty || l.text.length > 30) out.add('Un texte doit faire entre 1 et 30 caracteres.');
+      if (l.size < 2.5 || l.size > 40) out.add('Les lettres de « ${l.text} » doivent faire entre 2.5 et 40 mm de haut.');
+      final bad = [for (final ch in l.text.split('')) if (!canDraw(ch) && ch != '_') ch];
+      if (bad.isNotEmpty) out.add('« ${bad.join()} » ne peut pas etre dessine (majuscules, chiffres et - . / + _ : seulement).');
+      final tw = textWidth(l.text.replaceAll('_', ' '), l.size);
+      final (fw, fh) = l.face == 'top' ? (outerWidth, outerDepth) : (l.face == 'front' || l.face == 'back' ? outerWidth : outerDepth, height);
+      if (l.u - tw / 2 < 1 || l.u + tw / 2 > fw - 1) out.add('Le texte « ${l.text} » sort de la face ${l.face}.');
+      if (l.face == 'top') {
+        if (l.v - l.size / 2 < 1 || l.v + l.size / 2 > fh - 1) out.add('Le texte « ${l.text} » sort du couvercle.');
+      } else if (l.v - l.size / 2 < 0.5 || l.v + l.size / 2 > fh - 0.5) {
+        out.add('Le texte « ${l.text} » sort de la paroi ${l.face}.');
+      }
+      if (l.face == 'top') {
+        // the lettering must not run over a screw hole (or its recess) or an opening of the lid
+        final rx0 = l.u - tw / 2 - 0.8, rx1 = l.u + tw / 2 + 0.8, ry0 = l.v - l.size / 2 - 0.8, ry1 = l.v + l.size / 2 + 0.8;
+        if (lidScrews) {
+          final pr = (head == Head.visible ? screw.clearance : screw.head + 0.5) / 2 + 0.5;
+          for (final c in postCentres) {
+            final nx = c.dx.clamp(rx0, rx1), ny = c.dy.clamp(ry0, ry1);
+            if ((c.dx - nx) * (c.dx - nx) + (c.dy - ny) * (c.dy - ny) < pr * pr) {
+              out.add('Le texte « ${l.text} » touche un trou de vis du couvercle : deplace-le ou reduis-le.');
+              break;
+            }
+          }
+        }
+        for (final c in cutouts.where((c) => c.face == 'top')) {
+          if (c.u + c.w / 2 > rx0 && c.u - c.w / 2 < rx1 && c.v + c.h / 2 > ry0 && c.v - c.h / 2 < ry1) {
+            out.add('Le texte « ${l.text} » touche l\'ouverture « ${c.label} » du couvercle.');
+          }
+        }
+      }
+      final depthNeeded = l.raised ? 0.0 : 1.2;
+      if (!l.raised && l.face == 'top' && lid < depthNeeded) out.add('Le couvercle est trop fin pour graver « ${l.text} » (1.2 mm au minimum).');
+      if (!l.raised && l.face != 'top' && wall < depthNeeded) out.add('La paroi est trop fine pour graver « ${l.text} » (1.2 mm au minimum).');
+    }
     return out;
   }
 
@@ -235,6 +367,17 @@ class BoxSpec {
         out.add('Une patte doit depasser de la boite d\'au moins ${(e.w / 2 + 2).toStringAsFixed(0)} mm et d\'au plus 40 mm.');
       }
       if (e.thickness < 2 || e.thickness > 8) out.add('L\'epaisseur d\'une patte doit etre entre 2 et 8 mm.');
+      if (e.head > 0) {
+        if (e.head < e.hole + 1) out.add('La tete d\'une vis fraisee doit etre plus large que son trou.');
+        if (e.w < e.head + 3) out.add('Une patte pour une tete de ${e.head.toStringAsFixed(1)} mm doit faire au moins ${(e.head + 3).toStringAsFixed(0)} mm de large.');
+        if (e.thickness < e.sinkDepth + 0.8) {
+          out.add('Une patte pour vis fraisee doit faire au moins ${(e.sinkDepth + 0.8).toStringAsFixed(1)} mm d\'epaisseur.');
+        }
+      }
+      if (e.inside) {
+        final room = (e.side == 'front' || e.side == 'back') ? depth : width;
+        if (e.depth > room / 2 - 1) out.add('Une patte interieure depasse trop vers le milieu de la boite.');
+      }
       if (e.u - e.w / 2 < 0 || e.u + e.w / 2 > _earFace(e.side)) {
         out.add('Une patte depasse du bord de la face ${e.side}.');
       }
@@ -294,6 +437,9 @@ class BoxSpec {
         'screw': screw.name,
         'fixing': fixingName(fixing),
         'lid_screws': lidScrews,
+        'corner': corner,
+        'head': head.name,
+        'labels': [for (final l in labels) l.toJson()],
         if (board != null)
           'board': {
             'width': board!.width,
@@ -341,6 +487,9 @@ class BoxSpec {
       screw: ScrewSize.byName(j['screw'] as String?),
       fixing: fixingByName(j['fixing'] as String?),
       lidScrews: j['lid_screws'] != false,
+      corner: _styleOf(j).$1,
+      head: _styleOf(j).$2,
+      labels: _labelsOf(j['labels']),
       board: board,
       ears: _earsOf(j['ears']),
       cutouts: [
@@ -562,7 +711,7 @@ BoxParts buildBox(BoxSpec s) {
   }
 
   // the mounting tabs: flat on the bottom, each with its screw hole
-  for (final e in s.ears) {
+  for (final e in s.ears.where((e) => !e.inside && !e.onLid)) {
     final c = _earHole(e, wo, dp);
     base.add(_flat(_earOutline(e, wo, dp), 0, e.thickness, [circlePolygon(c.dx, c.dy, e.hole / 2, 24)]));
   }
@@ -587,6 +736,38 @@ GearMesh boxPreview(BoxParts p, BoxSpec s) {
   return _merge([p.base, lid]);
 }
 
+/// The lettering of a plan: a list of maps (saved projects) or "top 16 20 4 BOOT; front 22 6 5 ESP32 raised" as the assistant writes it
+/// (face, u, v, size, text, then raised for relief; an underscore in the text is a space).
+List<Label> _labelsOf(Object? j) {
+  if (j is List) {
+    return [
+      for (final l in j)
+        if (l is Map<String, dynamic>) Label.fromJson(l)
+    ];
+  }
+  if (j is! String) return const [];
+  final out = <Label>[];
+  for (final part in j.split(';')) {
+    final w = part.trim().split(RegExp(r'\s+'));
+    if (w.length < 5 || !const ['top', 'front', 'back', 'left', 'right'].contains(w[0])) continue;
+    final u = double.tryParse(w[1]), v = double.tryParse(w[2]), size = double.tryParse(w[3]);
+    if (u == null || v == null || size == null) continue;
+    out.add(Label(w[0], u, v, size, w[4].replaceAll('_', ' ').toUpperCase(), raised: w.skip(5).any((t) => t == 'raised')));
+  }
+  return out;
+}
+
+/// The corner radius and the screw heads of a plan: the compact "3 counterbore" of the assistant, or the two fields of a saved project.
+(double, Head) _styleOf(Map<String, dynamic> j) {
+  final st = j['style'];
+  if (st is String) {
+    final w = st.trim().split(RegExp(r'\s+'));
+    final c = w.isEmpty ? null : double.tryParse(w.first);
+    return ((c ?? 0).clamp(0, 12).toDouble(), headByName(w.length > 1 ? w[1] : (c == null && w.isNotEmpty ? w.first : null)));
+  }
+  return (((j['corner'] as num?)?.toDouble() ?? 0).clamp(0, 12).toDouble(), headByName(j['head'] as String?));
+}
+
 /// The ears of a plan: a list of maps (saved projects) or "left 25 16 12 3 4.5; right 25 16 12 3 4.5" as the assistant writes them
 /// (side, u, w, depth, thickness, hole).
 List<Ear> _earsOf(Object? j) {
@@ -601,10 +782,244 @@ List<Ear> _earsOf(Object? j) {
   for (final part in j.split(';')) {
     final w = part.trim().split(RegExp(r'\s+'));
     if (w.length < 2 || !const ['front', 'back', 'left', 'right'].contains(w[0])) continue;
-    final n = [for (final v in w.skip(1)) double.tryParse(v)];
-    if (n.first == null) continue;
-    double at(int i, double def) => i < n.length ? (n[i] ?? def) : def;
-    out.add(Ear(w[0], n[0]!, w: at(1, 16), depth: at(2, 12), thickness: at(3, 3), hole: at(4, 4.5)));
+    // numbers in order: u, width, depth, thickness, hole, head ; words: in / out, lid / base
+    final n = <double>[];
+    var inside = false, lid = false;
+    for (final t in w.skip(1)) {
+      final v = double.tryParse(t);
+      if (v != null) {
+        n.add(v);
+      } else if (t == 'in' || t == 'inside') {
+        inside = true;
+      } else if (t == 'lid') {
+        lid = true;
+      }
+    }
+    if (n.isEmpty) continue;
+    double at(int i, double def) => i < n.length ? n[i] : def;
+    out.add(Ear(w[0], n[0],
+        w: at(1, 16), depth: at(2, 12), thickness: at(3, 3), hole: at(4, 4.5), head: at(5, 0), inside: inside, onLid: lid));
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// The designed box: the same plan, written as a free-form solid so that it can have rounded corners. What lies flat on the print bed
+// (the underside of the base, the inner face of the lid) is never rounded; the vertical corners, inside and out, and the foot of the
+// posts are.
+
+String _n(double v) => v.toStringAsFixed(3);
+
+/// The free-form text (two pieces, "Base" and "Couvercle") of a plan. Same coordinates as [buildBox]: X to the right, Y to the back,
+/// Z up, the base on Z = 0, the lid with its inner face on Z = 0 and its outer face (where the screw heads are) up.
+String boxDesignText(BoxSpec s) {
+  final wo = s.outerWidth, dp = s.outerDepth, w = s.wall, fl = s.floor, hi = s.height;
+  final top = fl + hi;
+  final rr = math.max(0.0, math.min(s.corner, math.min(wo, dp) / 2 - 0.5)).toDouble();
+  final rc = math.max(0.0, math.min(rr - w, hi / 2 - 0.1)).toDouble();
+  final b = StringBuffer('part Base\n');
+  // the shell: a tall rounded box whose rounded ends are cut off below, so the underside stays flat and sharp
+  b.writeln('+ box c=${_n(wo / 2)},${_n(dp / 2)},${_n(top / 2)} s=${_n(wo)},${_n(dp)},${_n(top + 2 * rr)} round=${_n(rr)}');
+  final ch = hi + rc + 1;
+  b.writeln('- box c=${_n(wo / 2)},${_n(dp / 2)},${_n(fl + ch / 2)} s=${_n(s.width)},${_n(s.depth)},${_n(ch)} round=${_n(rc)}');
+
+  if (s.lidScrews) {
+    for (final c in s.postCentres) {
+      final len = hi + 0.5;
+      b.writeln('+ cyl c=${_n(c.dx)},${_n(c.dy)},${_n(fl - 0.5 + len / 2)} r=${_n(s.postDia / 2)} h=${_n(len)} k=1.2');
+      switch (s.fixing) {
+        case Fixing.selfTap:
+          final d = math.min(hi - 1, 12.0);
+          b.writeln('- cyl c=${_n(c.dx)},${_n(c.dy)},${_n(top - d / 2 + 0.5)} r=${_n(s.screw.tap / 2)} h=${_n(d + 1)}');
+        case Fixing.insert:
+          final d = math.min(hi - 1, 6.0);
+          b.writeln('- cyl c=${_n(c.dx)},${_n(c.dy)},${_n(top - d / 2 + 0.5)} r=${_n(s.screw.insert / 2)} h=${_n(d + 1)}');
+        case Fixing.nut:
+          final pocket = s.screw.nutThick + 0.3;
+          b.writeln('- cyl c=${_n(c.dx)},${_n(c.dy)},${_n(fl + len / 2)} r=${_n(s.screw.clearance / 2)} h=${_n(len + 1)}');
+          b.writeln('- ext pts=${_hexagon(c, s.screw.nutFlats + 0.3).map((p) => '${_n(p.dx)},${_n(p.dy)}').join('/')} z0=${_n(top - pocket)} z1=${_n(top + 1)}');
+      }
+    }
+  }
+
+  final bd = s.board;
+  if (bd != null) {
+    final ox = w + (bd.offsetX ?? (s.width - bd.width) / 2);
+    final oy = w + (bd.offsetY ?? (s.depth - bd.depth) / 2);
+    final dia = bd.holeScrew.tap + 3.2;
+    for (final h in bd.holes) {
+      final x = ox + h.x, y = oy + h.y;
+      b.writeln('+ cyl c=${_n(x)},${_n(y)},${_n(fl - 0.5 + (bd.standoff + 0.5) / 2)} r=${_n(dia / 2)} h=${_n(bd.standoff + 0.5)} k=1.2');
+      final d = math.min(bd.standoff, 6.0);
+      b.writeln('- cyl c=${_n(x)},${_n(y)},${_n(fl + bd.standoff - d / 2 + 0.5)} r=${_n(bd.holeScrew.tap / 2)} h=${_n(d + 1)}');
+    }
+  }
+
+  // openings of the walls and of the floor
+  for (final c in s.cutouts) {
+    final z = fl + c.v;
+    switch (c.face) {
+      case 'front':
+        b.writeln(_hole(c, c.u, w / 2, z, 'y', w + 1));
+      case 'back':
+        b.writeln(_hole(c, wo - c.u, dp - w / 2, z, 'y', w + 1));
+      case 'left':
+        b.writeln(_hole(c, w / 2, dp - c.u, z, 'x', w + 1));
+      case 'right':
+        b.writeln(_hole(c, wo - w / 2, c.u, z, 'x', w + 1));
+      case 'bottom':
+        b.writeln(_hole(c, c.u, c.v, fl / 2, 'z', fl + 1));
+    }
+  }
+  for (final e in s.ears.where((e) => !e.onLid && e.inside)) {
+    final pts = _insideEarOutline(e, wo, dp, w);
+    final c = _insideEarHole(e, wo, dp, w);
+    final top2 = fl + e.thickness;
+    b.writeln('+ ext pts=${pts.map((p) => '${_n(p.dx)},${_n(p.dy)}').join('/')} z0=${_n(fl - 0.3)} z1=${_n(top2)} k=2');
+    b.writeln('- cyl c=${_n(c.dx)},${_n(c.dy)},${_n(top2 / 2)} r=${_n(e.hole / 2)} h=${_n(top2 + 2)}');
+    if (e.head > 0) b.writeln(_sink(c, e.hole, e.head, top2));
+  }
+  // engraved lettering of the walls (before the outline is applied)
+  for (final l in s.labels.where((l) => l.face != 'top' && !l.raised)) {
+    b.writeAll(_labelLines(s, l), '\n');
+    b.writeln();
+  }
+  // the rounded outline keeps what sticks out of the corners (the posts) inside, and the bottom is cut flat
+  b.writeln('& box c=${_n(wo / 2)},${_n(dp / 2)},${_n(top / 2)} s=${_n(wo)},${_n(dp)},${_n(top + 2 * rr)} round=${_n(rr)}');
+  b.writeln('& box c=${_n(wo / 2)},${_n(dp / 2)},${_n(top / 2)} s=${_n(wo + 2)},${_n(dp + 2)},${_n(top)}');
+
+  // raised lettering of the walls (after the outline, so that it is not cut off)
+  for (final l in s.labels.where((l) => l.face != 'top' && l.raised)) {
+    _labelLines(s, l).forEach(b.writeln);
+  }
+  // outside tabs: flat on the bed
+  final outsideEars = s.ears.where((e) => !e.onLid && !e.inside).toList();
+  for (final e in outsideEars) {
+    _earLines(b, e, _earOutline(e, wo, dp), _earHole(e, wo, dp), 0, e.thickness);
+  }
+  // the fillets must not go under the bed: cut flat again (the box is already inside its own outline)
+  if (outsideEars.isNotEmpty) b.writeln('& box c=${_n(wo / 2)},${_n(dp / 2)},${_n(top / 2)} s=${_n(wo + 200)},${_n(dp + 200)},${_n(top)}');
+  // the lid
+  final t = s.lid;
+  b.writeln('part Couvercle');
+  b.writeln('+ box c=${_n(wo / 2)},${_n(dp / 2)},${_n(t / 2)} s=${_n(wo)},${_n(dp)},${_n(t + 2 * rr)} round=${_n(rr)}');
+  if (s.lidScrews) {
+    for (final c in s.postCentres) {
+      b.writeln('- cyl c=${_n(c.dx)},${_n(c.dy)},${_n(t / 2)} r=${_n(s.screw.clearance / 2)} h=${_n(t + 2)}');
+      switch (s.head) {
+        case Head.visible:
+          break;
+        case Head.counterbore:
+          final d = math.min(s.screw.headH + 0.3, t - 0.8);
+          b.writeln('- cyl c=${_n(c.dx)},${_n(c.dy)},${_n(t - d / 2 + 0.5)} r=${_n((s.screw.head + 0.5) / 2)} h=${_n(d + 1)}');
+        case Head.countersunk:
+          final cs = math.min((s.screw.head + 0.2 - s.screw.clearance) / 2, t - 0.6);
+          final zb = t - cs, zt = t + 0.5;
+          b.writeln('- cone c=${_n(c.dx)},${_n(c.dy)},${_n((zb + zt) / 2)} r=${_n(s.screw.clearance / 2)} r2=${_n(s.screw.clearance / 2 + cs + 0.5)} h=${_n(zt - zb)}');
+      }
+    }
+  }
+  for (final c in s.cutouts.where((c) => c.face == 'top')) {
+    b.writeln(_hole(c, c.u, c.v, t / 2, 'z', t + 1));
+  }
+  for (final l in s.labels.where((l) => l.face == 'top' && !l.raised)) {
+    _labelLines(s, l).forEach(b.writeln);
+  }
+  b.writeln('& box c=${_n(wo / 2)},${_n(dp / 2)},${_n(t / 2)} s=${_n(wo + 2)},${_n(dp + 2)},${_n(t)}');
+  for (final l in s.labels.where((l) => l.face == 'top' && l.raised)) {
+    _labelLines(s, l).forEach(b.writeln);
+  }
+  final lidEars = s.ears.where((e) => e.onLid).toList();
+  for (final e in lidEars) {
+    _earLines(b, e, _earOutline(e, wo, dp), _earHole(e, wo, dp), 0, e.thickness);
+  }
+  if (lidEars.isNotEmpty) {
+    final tall = lidEars.map((e) => e.thickness).fold(t, math.max);
+    b.writeln('& box c=${_n(wo / 2)},${_n(dp / 2)},${_n(tall / 2)} s=${_n(wo + 200)},${_n(dp + 200)},${_n(tall)}');
+  }
+  return b.toString();
+}
+
+/// The strokes of a label, on the surface of its face (the walls of the base: front y = 0, back y = depth, left x = 0, right
+/// x = width, the height measured from the inside of the floor; the lid: its outer face at z = thickness).
+List<String> _labelLines(BoxSpec s, Label l) {
+  final wo = s.outerWidth, dp = s.outerDepth, z = s.floor + l.v;
+  final c = switch (l.face) {
+    'top' => [l.u, l.v, s.lid],
+    'front' => [l.u, 0.0, z],
+    'back' => [wo - l.u, dp, z],
+    'left' => [0.0, dp - l.u, z],
+    _ => [wo, l.u, z],
+  };
+  // an underscore is a space; a stroke may not be thinner than the printer can do
+  return textLines(l.text.replaceAll('_', ' '), c, l.face, l.size, raised: l.raised, depth: 0.3);
+}
+
+/// A tab: the flat [outline] from [z0] to [z1], its screw hole at [c], countersunk when the tab has a screw head.
+void _earLines(StringBuffer b, Ear e, List<Offset> outline, Offset c, double z0, double z1) {
+  // k: the tab is blended into the wall with a fillet, which makes it much stronger where it breaks first
+  b.writeln('+ ext pts=${outline.map((p) => '${_n(p.dx)},${_n(p.dy)}').join('/')} z0=${_n(z0)} z1=${_n(z1)} k=${_n(math.min(3.0, e.thickness))}');
+  b.writeln('- cyl c=${_n(c.dx)},${_n(c.dy)},${_n((z0 + z1) / 2)} r=${_n(e.hole / 2)} h=${_n(z1 - z0 + 2)}');
+  if (e.head > 0) b.writeln(_sink(c, e.hole, e.head, z1));
+}
+
+/// The cone of a countersunk screw head whose top is at [zTop]: [hole] wide at the bottom, [head] wide at the top (90 degrees).
+String _sink(Offset c, double hole, double head, double zTop) {
+  final cs = (head - hole) / 2;
+  final zb = zTop - cs, zt = zTop + 0.5;
+  return '- cone c=${_n(c.dx)},${_n(c.dy)},${_n((zb + zt) / 2)} r=${_n(hole / 2)} r2=${_n(hole / 2 + cs + 0.5)} h=${_n(zt - zb)}';
+}
+
+/// The outline of a tab inside the box, in the plan: from the inner face of its wall, 1 mm into the wall, [Ear.depth] inward, with a
+/// round end. [wall] is the wall thickness.
+List<Offset> _insideEarOutline(Ear e, double wo, double dp, double wall) {
+  final pts = <(double, double)>[
+    (-e.w / 2, -1),
+    (e.w / 2, -1),
+    (e.w / 2, e.depth - e.w / 2),
+    for (var i = 1; i < 12; i++)
+      (e.w / 2 * math.cos(math.pi * i / 12), e.depth - e.w / 2 + e.w / 2 * math.sin(math.pi * i / 12)),
+    (-e.w / 2, e.depth - e.w / 2),
+  ];
+  return [for (final p in pts) _insideAt(e, wo, dp, wall, p.$1, p.$2)];
+}
+
+Offset _insideEarHole(Ear e, double wo, double dp, double wall) => _insideAt(e, wo, dp, wall, 0, e.depth - e.w / 2);
+
+/// A point of an inside tab: [a] along the wall, [i] inward from the wall's inner face.
+Offset _insideAt(Ear e, double wo, double dp, double wall, double a, double i) => switch (e.side) {
+      'front' => Offset(e.u + a, wall + i),
+      'back' => Offset(wo - e.u + a, dp - wall - i),
+      'left' => Offset(wall + i, dp - e.u + a),
+      _ => Offset(wo - wall - i, e.u + a),
+    };
+
+/// An opening at [a], [b], [z] (its middle), cut along [axis] through [len] mm.
+String _hole(Cutout c, double x, double y, double z, String axis, double len) {
+  // the opening's sides in the plane it is cut in, as (along X or Y, along Z) for a wall; (X, Y) for the floor and the lid
+  final String size;
+  if (c.round) {
+    return '- cyl c=${_n(x)},${_n(y)},${_n(z)} r=${_n(math.min(c.w, c.h) / 2)} h=${_n(len)} axis=$axis';
+  }
+  size = switch (axis) {
+    'y' => '${_n(c.w)},${_n(len)},${_n(c.h)}',
+    'x' => '${_n(len)},${_n(c.w)},${_n(c.h)}',
+    _ => '${_n(c.w)},${_n(c.h)},${_n(len)}',
+  };
+  return '- box c=${_n(x)},${_n(y)},${_n(z)} s=$size';
+}
+
+/// The designed box: the base and the lid as meshes (each centred on X/Y, resting on Z = 0). Throws [StateError] when the plan
+/// cannot be built.
+BoxParts buildBoxDesigned(BoxSpec s, {double? resolution}) {
+  final p = s.problems();
+  if (p.isNotEmpty) throw StateError(p.first);
+  // a layer of lettering is 0.3 mm thick: the grid must be fine enough to hold it
+  final r = buildSolid(boxDesignText(s), resolution: resolution ?? (s.labels.isEmpty ? 0.3 : 0.2));
+  if (r.meshes.length != 2) throw StateError(r.problems.isEmpty ? 'La boite n\'a pas pu etre construite.' : r.problems.first);
+  return BoxParts(r.meshes[0], r.meshes[1]);
+}
+
+/// Both parts side by side for the preview, whichever way they were built.
+GearMesh boxPreviewOf(BoxParts p, {required bool designed, BoxSpec? spec}) =>
+    designed || spec == null ? previewOfSolids([p.base, p.lid]) : boxPreview(p, spec);

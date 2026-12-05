@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../ai/ai_common.dart';
-import 'ai_model_picker.dart';
+import 'ai_model_picker.dart' show usd;
 
 /// The gold of the premium parts of the app.
 const Color kGold = Color(0xFFE8BC4B);
@@ -146,19 +145,76 @@ class PremiumButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(right: 4),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: () => Navigator.of(context)
-            .push(MaterialPageRoute<void>(builder: (_) => const PremiumPage())),
-        child: const Padding(
-            padding: EdgeInsets.all(6), child: PremiumBadge(label: 'VIP')),
+      padding: const EdgeInsets.only(right: 8),
+      child: Center(
+        child: Material(
+          color: Colors.transparent,
+          child: Ink(
+            decoration: BoxDecoration(
+              gradient: kGoldGradient,
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: [
+                BoxShadow(color: kGold.withValues(alpha: 0.45), blurRadius: 10)
+              ],
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const PremiumPage())),
+              child: const Padding(
+                padding: EdgeInsets.fromLTRB(10, 5, 6, 5),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.workspace_premium,
+                      size: 16, color: Color(0xFF3B2A00)),
+                  SizedBox(width: 4),
+                  Text('VIP',
+                      style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.8,
+                          color: Color(0xFF3B2A00))),
+                  Icon(Icons.chevron_right,
+                      size: 16, color: Color(0xFF3B2A00)),
+                ]),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
 }
 
-/// Shows what the premium side of the app is: the features, what the AI costs, the AI intelligence setting.
+/// One offer of the premium page.
+class _Plan {
+  const _Plan(this.name, this.price, this.per, this.pitch, this.perks,
+      {this.best = false});
+  final String name, price, per, pitch;
+  final List<String> perks;
+  final bool best;
+}
+
+const _plans = [
+  _Plan('Decouverte', '0 EUR', 'pour toujours', 'Mesurer et retrouver une piece.',
+      ['Mesure en direct', 'Roulements, ressorts, joints, courroies', 'Pignons et plaques : apercu']),
+  _Plan('Atelier', '5 EUR', 'par mois', 'Tout dessiner et exporter.',
+      [
+        'Pignons et plaques par photo',
+        'DXF aux vraies dimensions, export STL',
+        '30 analyses IA par mois',
+        'Bibliotheque illimitee',
+      ]),
+  _Plan('Pro', '9 EUR', 'par mois', 'Concevoir sans limite.',
+      [
+        'Tout Atelier',
+        'Modelisation 3D par IA, impression directe',
+        'Analyses IA illimitees',
+        'Les nouveautes en avant-premiere',
+      ],
+      best: true),
+];
+
+/// The premium page: three offers, then what the AI has cost on this phone.
 class PremiumPage extends StatefulWidget {
   const PremiumPage({super.key});
 
@@ -167,17 +223,8 @@ class PremiumPage extends StatefulWidget {
 }
 
 class _PremiumPageState extends State<PremiumPage> {
-  AiModel _model = AiModel.maximum;
   late Future<({int count, double usd, int tokensIn, int tokensOut})> _usage =
       AiUsage.load();
-
-  @override
-  void initState() {
-    super.initState();
-    AiSettings.load().then((m) {
-      if (mounted) setState(() => _model = m);
-    });
-  }
 
   Future<void> _reset() async {
     final ok = await showDialog<bool>(
@@ -201,80 +248,120 @@ class _PremiumPageState extends State<PremiumPage> {
     if (mounted) setState(() => _usage = AiUsage.load());
   }
 
+  Widget _plan(BuildContext context, _Plan p) {
+    final text = Theme.of(context).textTheme;
+    final border = p.best ? kGold : (p.price.startsWith('0') ? Colors.white24 : Colors.lightBlueAccent.withValues(alpha: 0.7));
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: p.best
+            ? const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF34290F), Color(0xFF16181A)])
+            : null,
+        color: p.best ? null : const Color(0xFF1A1D1F),
+        border: Border.all(color: border, width: p.best ? 1.6 : 1),
+        boxShadow: p.best
+            ? [BoxShadow(color: kGold.withValues(alpha: 0.18), blurRadius: 22)]
+            : null,
+      ),
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Flexible(
+                child: Text(p.name,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: p.best ? kGold : null))),
+            const Spacer(),
+            if (p.best) const PremiumBadge(label: 'LE MEILLEUR'),
+          ]),
+          const SizedBox(height: 2),
+          Text(p.pitch, style: text.bodyMedium?.copyWith(color: Colors.white70)),
+          const SizedBox(height: 10),
+          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(p.price,
+                style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+            const SizedBox(width: 6),
+            Flexible(
+                child: Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(p.per, style: text.bodySmall))),
+          ]),
+          const SizedBox(height: 10),
+          for (final f in p.perks)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(Icons.check_circle,
+                    size: 18, color: p.best ? kGold : (p.price.startsWith('0') ? Colors.white54 : Colors.lightBlueAccent)),
+                const SizedBox(width: 8),
+                Expanded(child: Text(f)),
+              ]),
+            ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: p.price.startsWith('0')
+                ? OutlinedButton(
+                    onPressed: null, child: const Text('Votre forfait actuel'))
+                : p.best
+                    ? GoldButton(
+                        icon: Icons.star_rounded,
+                        label: 'Choisir ${p.name}',
+                        onPressed: () => _soon(context))
+                    : FilledButton.tonal(
+                        onPressed: () => _soon(context),
+                        child: Text('Choisir ${p.name}')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _soon(BuildContext context) =>
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Les abonnements arrivent bientot.')));
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    Widget feature(IconData icon, String title, String sub,
-            {String tag = 'Inclus', bool ai = false}) =>
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-                gradient: kGoldGradient,
-                borderRadius: BorderRadius.circular(12)),
-            child: Icon(icon, color: const Color(0xFF3B2A00)),
-          ),
-          title:
-              Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-          subtitle: Text(sub),
-          trailing: Text(tag,
-              style: TextStyle(
-                  color: ai ? kGold : Theme.of(context).colorScheme.primary,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12)),
-        );
     return Scaffold(
       appBar: AppBar(title: const Text('Caliper Premium')),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            PremiumCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const PremiumBadge(label: 'VIP'),
-                  const SizedBox(height: 10),
-                  Text('Le Caliper devient un atelier complet',
-                      style: text.headlineSmall?.copyWith(
-                          color: kGold, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Photographiez une plaque ou un pignon : l\'IA le reconnait, vous le mesurez avec le Caliper, '
-                    'l\'application dessine la piece (DXF, 3D) et la garde dans votre atelier.',
-                  ),
-                ],
-              ),
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 18),
+              child: Column(children: [
+                Container(
+                  width: 64,
+                  height: 64,
+                  decoration: const BoxDecoration(
+                      gradient: kGoldGradient, shape: BoxShape.circle),
+                  child: const Icon(Icons.workspace_premium,
+                      size: 36, color: Color(0xFF3B2A00)),
+                ),
+                const SizedBox(height: 14),
+                Text('Du pied a coulisse a la piece finie',
+                    textAlign: TextAlign.center,
+                    style: text.headlineSmall?.copyWith(
+                        color: kGold, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                const Text(
+                  'Photographiez, mesurez, imprimez. L\'IA fait le reste.',
+                  textAlign: TextAlign.center,
+                ),
+              ]),
             ),
-            const SizedBox(height: 12),
-            Text('Ce que contient le premium', style: text.titleMedium),
-            feature(Icons.photo_camera, 'Plaques : photo, DXF et 3D',
-                'Une plaque devient un plan aux vraies dimensions, et une piece 3D a la bonne epaisseur.',
-                tag: 'IA', ai: true),
-            feature(Icons.auto_awesome, 'Pignons par photo',
-                'Type, nombre de dents, helicoidal, moyeu, clavette.',
-                tag: 'IA', ai: true),
-            feature(Icons.view_in_ar, 'Vue 3D et export STL',
-                'Pignons et plaques en 3D, prets a imprimer ou a ouvrir en CAO.'),
-            feature(Icons.bookmarks, 'Ma bibliotheque',
-                'Vos pignons et vos plaques enregistres (avec la photo), et leurs fichiers.'),
-            feature(Icons.straighten, 'Capture au bouton du Caliper',
-                'Zero puis cote par cote, sans toucher l\'ecran.'),
-            const Divider(height: 32),
-            Text('Intelligence de l\'IA', style: text.titleMedium),
-            const SizedBox(height: 8),
-            AiModelPicker(
-              model: _model,
-              onChanged: (m) async {
-                setState(() => _model = m);
-                await AiSettings.save(m);
-              },
-              estimate:
-                  '${usd(_model.cost(6000, 1500))} a ${usd(_model.cost(6000, 4500))} pour un pignon (3 photos)',
-            ),
-            const Divider(height: 32),
+            for (final p in _plans) _plan(context, p),
+            const SizedBox(height: 6),
             Text('Votre consommation d\'IA', style: text.titleMedium),
             const SizedBox(height: 8),
             FutureBuilder(
@@ -297,11 +384,6 @@ class _PremiumPageState extends State<PremiumPage> {
                         Text(
                             '${u.tokensIn} tokens envoyes (photos comprises), ${u.tokensOut} recus.',
                             style: text.bodySmall),
-                        const SizedBox(height: 8),
-                        Text(
-                          'C\'est ce que l\'IA a coute sur ce telephone : a couvrir par un abonnement. Les mesures, les dessins et les exports sont gratuits.',
-                          style: text.bodySmall,
-                        ),
                         Align(
                             alignment: Alignment.centerRight,
                             child: TextButton(
@@ -312,16 +394,6 @@ class _PremiumPageState extends State<PremiumPage> {
                   ),
                 );
               },
-            ),
-            const SizedBox(height: 8),
-            Card(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              child: const ListTile(
-                leading: Icon(Icons.info_outline),
-                title: Text('Version de demonstration'),
-                subtitle: Text(
-                    'Toutes les fonctions sont debloquees. L\'abonnement n\'existe pas encore : aucun paiement n\'est demande.'),
-              ),
             ),
           ],
         ),
