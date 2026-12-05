@@ -1,0 +1,12 @@
+{
+  "version": "1.2.2",
+  "file": "esp32p4_mipi_test-1.2.2.bin",
+  "url": "https://raw.githubusercontent.com/LucasTravail/caliper-app/main/firmware/esp32p4_mipi_test-1.2.2.bin",
+  "size": 1613328,
+  "crc32": 1013456692,
+  "crc32_hex": "3c681f34",
+  "sha256": "7ad6d5b4c4e94b8e04adc3e84eb5610a11d3b0e2bec13056112fb41128eca589",
+  "hardware": "V07",
+  "date": "2026-12-05T20:35:29+01:00",
+  "note": "application image only (not bootloader / partition table); send it with the BLE OTA protocol v3"
+}
