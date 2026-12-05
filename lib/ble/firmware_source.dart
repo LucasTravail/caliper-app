@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'ota.dart' show crc32;
+
 /// The firmware of the caliper (the application .bin, not the radio one) as published in its GitHub repository.
 class LatestFirmware {
   const LatestFirmware(this.name, this.label, this.bytes);
@@ -57,8 +59,30 @@ class FirmwareSource {
     return r.bodyBytes;
   }
 
+  /// The manifest the firmware publishes in this app's repository: always the same link, describes the latest version
+  /// (file, size, CRC-32). The download is checked against it.
+  static const manifestUrl = 'https://raw.githubusercontent.com/LucasTravail/caliper-app/main/firmware/latest.json';
+
+  Future<LatestFirmware?> _fromManifest() async {
+    final r = await _http.get(Uri.parse(manifestUrl), headers: {'User-Agent': 'linea-measure-app'}).timeout(const Duration(seconds: 20));
+    if (r.statusCode == 404) return null;
+    if (r.statusCode != 200) throw FirmwareDownloadException('GitHub a repondu ${r.statusCode}.');
+    final m = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
+    final bytes = await _download(m['url'] as String);
+    final size = (m['size'] as num?)?.toInt(), crc = (m['crc32'] as num?)?.toInt();
+    if (size != null && bytes.length != size) {
+      throw FirmwareDownloadException('Fichier incomplet (${bytes.length} octets au lieu de $size) : reessayez.');
+    }
+    if (crc != null && crc32(bytes) != crc) {
+      throw FirmwareDownloadException('Le fichier telecharge est abime (controle CRC different) : reessayez.');
+    }
+    return LatestFirmware(m['file'] as String? ?? 'firmware.bin', 'version ${m['version']}', bytes);
+  }
+
   Future<LatestFirmware> fetchLatest() async {
     try {
+      final fromManifest = await _fromManifest();
+      if (fromManifest != null) return fromManifest;
       final rel = await _json('https://api.github.com/repos/$repo/releases/latest');
       if (rel is Map) {
         final assets = [for (final a in (rel['assets'] as List? ?? const [])) a as Map];
