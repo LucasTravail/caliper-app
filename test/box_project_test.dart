@@ -187,27 +187,26 @@ void main() {
     await _open(tester,
         BoxPage(client: client, network: _fake(() => _reply(measures: false))));
 
-    await tester.enterText(find.widgetWithText(TextField, 'Nom du projet'), 'Switch RJ45');
-    await tester.pump();
-    await tester.tap(find.text('Une boite pour une carte avec 5 prises RJ45'));
+    await tester.enterText(find.widgetWithText(TextField, 'Votre message'), 'Une boite pour une carte avec 5 prises RJ45');
     await tester.pump();
     await tester.tap(find.byTooltip('Envoyer'));
     await tester.pumpAndSettle();
 
     final saved = await BoxProjectStore.load();
     expect(saved.length, 1);
-    expect(saved.single.name, 'Switch RJ45');
+    final name = saved.single.name; // the title the app gave from the first message
+    expect(name, isNotEmpty);
     expect(saved.single.history.length, 2);
     expect(saved.single.lastReply, isNotNull);
-    expect(find.text('Switch RJ45'), findsOneWidget); // the title of the screen
+    expect(find.text(name), findsOneWidget); // the title of the screen
 
     // the project is in the library (not on the box screen), and opens there with its conversation
     await _open(tester, BoxPage(client: client, network: _fake(() => _reply())));
     expect(find.text('Mes projets'), findsNothing);
     await _open(tester, LibraryPage(client: client));
     expect(find.text('Boites (1)'), findsOneWidget);
-    expect(find.text('Switch RJ45'), findsOneWidget);
-    await tester.tap(find.text('Switch RJ45'));
+    expect(find.text(name), findsOneWidget);
+    await tester.tap(find.text(name));
     await tester.pumpAndSettle();
     expect(find.text('Je vois 5 prises RJ45 sur le bord gauche.'), findsOneWidget);  });
 
@@ -216,21 +215,11 @@ void main() {
     addTearDown(client.dispose);
     await _open(tester,
         BoxPage(client: client, network: _fake(() => _reply(measures: false))));
-    await tester.tap(find.text('Une boite pour un ESP32 DevKit'));
+    await tester.enterText(find.widgetWithText(TextField, 'Votre message'), 'Une boite pour un ESP32 DevKit');
     await tester.pump();
     await tester.tap(find.byTooltip('Envoyer'));
     await tester.pumpAndSettle();
     expect((await BoxProjectStore.load()).single.name, 'ESP32 DevKit');
-  });
-
-  testWidgets('the name can be saved before any message', (tester) async {
-    final client = CaliperClient();
-    addTearDown(client.dispose);
-    await _open(tester, BoxPage(client: client));
-    await tester.enterText(find.widgetWithText(TextField, 'Nom du projet'), 'Mon projet');
-    await tester.tap(find.byTooltip('Enregistrer dans Ma bibliotheque'));
-    await tester.pumpAndSettle();
-    expect((await BoxProjectStore.load()).single.name, 'Mon projet');
   });
 
   testWidgets('the flat view shows the cotes without a lettered list, and photos can be asked for',
@@ -239,7 +228,7 @@ void main() {
     addTearDown(client.dispose);
     await _open(tester,
         BoxPage(client: client, network: _fake(() => _reply(photo: true))));
-    await tester.tap(find.text('Une boite pour un ESP32 DevKit'));
+    await tester.enterText(find.widgetWithText(TextField, 'Votre message'), 'Une boite pour un ESP32 DevKit');
     await tester.pump();
     await tester.tap(find.byTooltip('Envoyer'));
     await tester.pumpAndSettle();
@@ -263,7 +252,7 @@ void main() {
     addTearDown(client.dispose);
     await _open(tester,
         BoxPage(client: client, network: _fake(() => _reply())));
-    await tester.tap(find.text('Une boite pour une carte avec 5 prises RJ45'));
+    await tester.enterText(find.widgetWithText(TextField, 'Votre message'), 'Une boite pour une carte avec 5 prises RJ45');
     await tester.pump();
     await tester.tap(find.byTooltip('Envoyer'));
     await tester.pumpAndSettle();
@@ -346,7 +335,7 @@ void figureAndResetTests() {
     final client = CaliperClient();
     addTearDown(client.dispose);
     await _open(tester, BoxPage(client: client, network: _fake(() => _reply())));
-    await tester.tap(find.text('Une boite pour un ESP32 DevKit'));
+    await tester.enterText(find.widgetWithText(TextField, 'Votre message'), 'Une boite pour un ESP32 DevKit');
     await tester.pump();
     await tester.tap(find.byTooltip('Envoyer'));
     await tester.pumpAndSettle();
@@ -356,7 +345,7 @@ void figureAndResetTests() {
     await tester.tap(find.text('Remettre a zero'));
     await tester.pumpAndSettle();
     expect(find.text('Mesurer les 3 cotes avec le Caliper'), findsNothing);
-    expect(find.text('Une boite pour un ESP32 DevKit'), findsOneWidget);
+    expect(find.text('Quelle boite voulez-vous ?'), findsOneWidget);
   });
 }
 
@@ -384,7 +373,7 @@ void measuresGoToTheAssistantTests() {
     final client = CaliperClient();
     addTearDown(client.dispose);
     await _open(tester, BoxPage(client: client, network: net));
-    await tester.tap(find.text('Une boite pour une carte avec 5 prises RJ45'));
+    await tester.enterText(find.widgetWithText(TextField, 'Votre message'), 'Une boite pour une carte avec 5 prises RJ45');
     await tester.pump();
     await tester.tap(find.byTooltip('Envoyer'));
     await tester.pumpAndSettle();
@@ -396,7 +385,7 @@ void measuresGoToTheAssistantTests() {
       await tester.tap(find.text(v == '12.5' ? 'Terminer' : 'Suivant'));
       await tester.pumpAndSettle();
     }
-    expect(bodies.length, 2);
+    expect(bodies.length, 3); // the message, the title, the measures
     expect(bodies.last, contains('55.60 mm'));
     expect(bodies.last, contains('12.50 mm'));
   });

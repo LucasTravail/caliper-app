@@ -685,3 +685,49 @@ class _ViewerPainter extends CustomPainter {
   @override
   bool shouldRepaint(_ViewerPainter old) => true;
 }
+
+/// A picture (PNG) of a 3D part seen from the front and above, to show in a list. Null if there is nothing to draw.
+Future<Uint8List?> renderMeshPng(GearMesh mesh, {int size = 256, Color color = const Color(0xFF2F8CFF)}) async {
+  final n = mesh.count;
+  if (n == 0) return null;
+  final v = mesh.tris;
+  var lo = [double.infinity, double.infinity, double.infinity], hi = [-double.infinity, -double.infinity, -double.infinity];
+  for (var i = 0; i < n * 3; i++) {
+    for (var q = 0; q < 3; q++) {
+      final x = v[i * 3 + q].toDouble();
+      if (x < lo[q]) lo[q] = x;
+      if (x > hi[q]) hi[q] = x;
+    }
+  }
+  final mid = [for (var q = 0; q < 3; q++) (lo[q] + hi[q]) / 2];
+  final normals = Float32List(n * 3), centres = Float32List(n * 3);
+  var maxR = 1.0;
+  for (var i = 0; i < n; i++) {
+    final k = i * 9;
+    final ux = v[k + 3] - v[k], uy = v[k + 4] - v[k + 1], uz = v[k + 5] - v[k + 2];
+    final wx = v[k + 6] - v[k], wy = v[k + 7] - v[k + 1], wz = v[k + 8] - v[k + 2];
+    var nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+    final l = math.sqrt(nx * nx + ny * ny + nz * nz);
+    if (l > 0) {
+      nx /= l;
+      ny /= l;
+      nz /= l;
+    }
+    normals[i * 3] = nx;
+    normals[i * 3 + 1] = ny;
+    normals[i * 3 + 2] = nz;
+    for (var q = 0; q < 3; q++) {
+      centres[i * 3 + q] = (v[k + q] + v[k + 3 + q] + v[k + 6 + q]) / 3 - mid[q];
+      final dx = v[k + q * 3] - mid[0], dy = v[k + q * 3 + 1] - mid[1], dz = v[k + q * 3 + 2] - mid[2];
+      maxR = math.max(maxR, math.sqrt(dx * dx + dy * dy + dz * dz));
+    }
+  }
+  final rec = ui.PictureRecorder();
+  final canvas = Canvas(rec);
+  final s = size.toDouble();
+  _ViewerPainter(mesh, normals, centres, maxR, mid[0], mid[1], mid[2], 0.6, 0.9, 1.0, Offset.zero, 0, color)
+      .paint(canvas, Size(s, s));
+  final img = await rec.endRecording().toImage(size, size);
+  final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+  return bytes?.buffer.asUint8List();
+}

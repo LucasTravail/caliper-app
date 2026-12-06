@@ -76,6 +76,49 @@ Map<String, dynamic> _nullable(Map<String, dynamic> t) => {
     };
 
 class BoxChat {
+  /// A short title (2 or 3 words) for a project, from what the user said first. Null if the call fails.
+  static Future<String?> title({
+    required String apiKey,
+    required String firstMessage,
+    http.Client? client,
+  }) async {
+    final c = client ?? http.Client();
+    try {
+      final res = await c
+          .post(
+            Uri.parse('https://api.anthropic.com/v1/messages'),
+            headers: {
+              'x-api-key': apiKey,
+              'anthropic-version': '2023-06-01',
+              'content-type': 'application/json',
+            },
+            body: jsonEncode({
+              'model': AiModel.fast.id,
+              'max_tokens': 40,
+              'system':
+                  'Tu donnes un titre a un projet de piece 3D, en francais, de 2 ou 3 mots (4 seulement si vraiment utile), sans guillemets, sans point, sans le mot "projet". Reponds uniquement par le titre. Exemples : Boitier ESP32, Support telephone, Clip de cable.',
+              'messages': [
+                {'role': 'user', 'content': firstMessage}
+              ],
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode != 200) return null;
+      final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      final parts = data['content'] as List? ?? const [];
+      final text = parts.whereType<Map>().map((e) => e['text']).whereType<String>().join(' ').trim();
+      var t = text.split(RegExp(r'\s*\n\s*')).first.replaceAll(RegExp(r'["«».]'), '').trim();
+      if (t.isEmpty || t.startsWith('{') || t.startsWith('[')) return null;
+      final words = t.split(RegExp(r'\s+'));
+      if (words.length > 5) t = words.take(4).join(' ');
+      return t.length > 40 ? t.substring(0, 40).trim() : t;
+    } catch (_) {
+      return null;
+    } finally {
+      if (client == null) c.close();
+    }
+  }
+
   /// Everything the model needs to know to lead the conversation.
   static const String systemPrompt = '''
 Tu es le concepteur de la fonction "Faire" d'une application de mesure (pied a coulisse numerique Bluetooth). Tu aides n'importe qui a concevoir, depuis son telephone, N'IMPORTE QUELLE PIECE imprimable en 3D (imprimante FDM) : support, fixation, pince, adaptateur, entretoise, poignee, clip, vase, boite, boitier de carte electronique... a partir de ce qu'il dit, de photos et de mesures prises au pied a coulisse. Tu es aussi libre et inventif qu'un concepteur CAO : tu ne refuses jamais une piece parce qu'elle est ronde, courbe ou inhabituelle. Tu reponds toujours en francais, simplement, sans jargon inutile.

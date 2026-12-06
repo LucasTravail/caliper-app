@@ -23,7 +23,6 @@ class AiModelPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    String rate(double v) => usd(v).replaceAll(' US', '');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -37,15 +36,6 @@ class AiModelPicker extends StatelessWidget {
           ],
           selected: {model},
           onSelectionChanged: (s) => onChanged(s.first),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text(
-            '${model.name} : ${model.hint}.\n'
-            'Tarif ${rate(model.usdInput)} / ${rate(model.usdOutput)} par million de tokens. '
-            'Cette analyse coutera environ $estimate.',
-            style: text.bodySmall,
-          ),
         ),
       ],
     );

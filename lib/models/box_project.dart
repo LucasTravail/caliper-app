@@ -149,6 +149,7 @@ class BoxProject {
     this.solid,
     this.model,
     this.spent = 0,
+    this.thumb,
   });
 
   final String id;
@@ -170,6 +171,9 @@ class BoxProject {
   String? model;
   double spent;
 
+  /// A small picture (PNG, base64) of the 3D part, for the library.
+  String? thumb;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
@@ -181,6 +185,7 @@ class BoxProject {
         if (solid != null) 'solid': solid,
         if (model != null) 'model': model,
         'spent': spent,
+        if (thumb != null) 'thumb': thumb,
       };
 
   factory BoxProject.fromJson(Map<String, dynamic> j) => BoxProject(
@@ -203,6 +208,7 @@ class BoxProject {
         solid: j['solid'] as String?,
         model: j['model'] as String?,
         spent: (j['spent'] as num?)?.toDouble() ?? 0,
+        thumb: j['thumb'] as String?,
       );
 }
 

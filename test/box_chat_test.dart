@@ -175,7 +175,7 @@ void main() {
         home: BoxPage(client: client, network: fake)));
 
     expect(find.text('Quelle boite voulez-vous ?'), findsOneWidget);
-    await tester.tap(find.text('Une boite pour un ESP32 DevKit'));
+    await tester.enterText(find.widgetWithText(TextField, 'Votre message'), 'Une boite pour un ESP32 DevKit');
     await tester.pump();
     await tester.tap(find.byTooltip('Envoyer'));
     await tester.pumpAndSettle();

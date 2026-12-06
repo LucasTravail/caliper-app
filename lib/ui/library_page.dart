@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../ble/caliper_client.dart';
@@ -188,7 +190,8 @@ class _LibraryPageState extends State<LibraryPage> {
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
                       onTap: () => _open(e),
-                      onLongPress: e.box == null ? null : () => _deleteBox(e.box!),
+                      onLongPress:
+                          e.box == null ? null : () => _deleteBox(e.box!),
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Row(
@@ -200,6 +203,20 @@ class _LibraryPageState extends State<LibraryPage> {
                                   width: 72,
                                   child: DxfPreview(
                                       entities: e.plate!.entities, height: 72))
+                            else if (e.box!.thumb != null)
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: ColoredBox(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .surfaceContainerHighest,
+                                    child: Image.memory(
+                                        base64Decode(e.box!.thumb!),
+                                        width: 72,
+                                        height: 72,
+                                        fit: BoxFit.contain,
+                                        gaplessPlayback: true)),
+                              )
                             else
                               SizedBox(
                                   width: 72,

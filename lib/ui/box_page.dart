@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -23,7 +24,7 @@ import 'board_schematic.dart';
 import 'connection_chip.dart';
 import 'figure_diagram.dart';
 import 'gear_details.dart' show shareBytes;
-import 'gear_widgets.dart' show GearViewer;
+import 'gear_widgets.dart' show GearViewer, renderMeshPng;
 import 'guided_measure.dart';
 import 'library_page.dart';
 import 'plate_page.dart' show KeyDialog;
@@ -64,6 +65,11 @@ class _BoxPageState extends State<BoxPage> {
   final List<_Bubble> _log = [];
   final List<Map<String, dynamic>> _history = []; // what the model gets back each turn
   final TextEditingController _input = TextEditingController();
+  final ScrollController _inputScroll = ScrollController();
+  bool _reopened = false; // the project comes from the library and nothing was sent yet
+  String? _thumb; // picture of the part, kept with the project for the library
+  GearMesh? _thumbOf; // the mesh the picture was made from
+  bool _nameAuto = true; // the title is the app's own until the user renames the project
   final TextEditingController _name = TextEditingController();
   final ScrollController _scroll = ScrollController();
   final List<Uint8List> _photos = [];
@@ -97,13 +103,6 @@ class _BoxPageState extends State<BoxPage> {
   final SpeechToText _speech = SpeechToText();
   bool _listening = false;
 
-  static const _examples = [
-    'Une boite pour un ESP32 DevKit',
-    'Une boite pour un Arduino Uno',
-    'Une boite pour une carte avec 5 prises RJ45',
-    'Un boitier pour une batterie 18650',
-  ];
-
   @override
   void initState() {
     super.initState();
@@ -116,6 +115,7 @@ class _BoxPageState extends State<BoxPage> {
   @override
   void dispose() {
     _input.dispose();
+    _inputScroll.dispose();
     _name.dispose();
     _scroll.dispose();
     for (final c in _answers.values) {
@@ -152,6 +152,7 @@ class _BoxPageState extends State<BoxPage> {
       solid: _solidText,
       model: _model.id,
       spent: _spent,
+      thumb: _thumb,
     ));
     if (!mounted) return;
     setState(() {});
@@ -171,6 +172,9 @@ class _BoxPageState extends State<BoxPage> {
   void _restore(BoxProject p) {
     _projectId = p.id;
     _name.text = p.name;
+    _nameAuto = false;
+    _thumb = p.thumb;
+    _reopened = true;
     _history
       ..clear()
       ..addAll(p.history);
@@ -215,7 +219,10 @@ class _BoxPageState extends State<BoxPage> {
       ),
     );
     if (v == null || v.isEmpty || !mounted) return;
-    setState(() => _name.text = v);
+    setState(() {
+      _name.text = v;
+      _nameAuto = false;
+    });
     await _save();
   }
 
@@ -245,6 +252,7 @@ class _BoxPageState extends State<BoxPage> {
 
   /// [auto] is a message the app sends by itself (the reason why the plan could not be built), not typed by the user.
   Future<void> _send({String? auto}) async {
+    _reopened = false;
     if (_busy) return;
     if (auto == null) _fixTries = 0;
     final text = auto ?? _compose();
@@ -305,6 +313,14 @@ class _BoxPageState extends State<BoxPage> {
       if (!mounted) return;
       _apply(reply);
       await _save();
+      // the first time: the assistant gives the project a short title (the user can rename it afterwards)
+      if (_nameAuto && _history.length == 2 && auto == null && text.isNotEmpty) {
+        final t = await BoxChat.title(apiKey: key, firstMessage: text, client: widget.network);
+        if (t != null && mounted && _nameAuto) {
+          setState(() => _name.text = t);
+          await _save();
+        }
+      }
     } on PlateVisionException catch (e) {
       if (mounted) {
         setState(() {
@@ -365,6 +381,7 @@ class _BoxPageState extends State<BoxPage> {
       _preview = parts == null ? null : boxPreviewOf(parts, designed: true);
       if (error != null) _problems = [error];
     });
+    _saveThumb();
   }
 
   /// Builds a free-form part in the background (it takes a few seconds for a big one) and shows it when done.
@@ -385,6 +402,23 @@ class _BoxPageState extends State<BoxPage> {
       _solid = r;
       _solidPreview = r.meshes.isEmpty ? null : previewOfSolids(r.meshes);
     });
+    _saveThumb();
+  }
+
+  /// The part has just been built: the project is saved again, with its picture (not when it is only being reopened).
+  void _saveThumb() {
+    if (_log.isEmpty || (_reopened && _thumb != null)) return;
+    _renderThumb(); // in the background: nothing waits for it
+  }
+
+  Future<void> _renderThumb() async {
+    final mesh = _preview ?? _solidPreview;
+    if (mesh == null || identical(mesh, _thumbOf)) return;
+    _thumbOf = mesh;
+    final png = await renderMeshPng(mesh);
+    if (png == null || !mounted) return;
+    _thumb = base64Encode(png);
+    await _save();
   }
 
   void _clearFaces() {
@@ -584,6 +618,10 @@ class _BoxPageState extends State<BoxPage> {
         setState(() {
           _input.text = _micBase.isEmpty ? w : '$_micBase $w';
           _input.selection = TextSelection.collapsed(offset: _input.text.length);
+        });
+        // the field shows the end of what is being said, not its beginning
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_inputScroll.hasClients) _inputScroll.jumpTo(_inputScroll.position.maxScrollExtent);
         });
         if (r.finalResult) {
           _micBase = _input.text.trim();
@@ -830,33 +868,10 @@ class _BoxPageState extends State<BoxPage> {
           const Text('Dites-le, ecrivez-le ou envoyez une photo.',
               textAlign: TextAlign.center),
           const SizedBox(height: 16),
-          TextField(
-            controller: _name,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(
-              labelText: 'Nom du projet',
-              hintText: 'Ex. Boitier switch RJ45',
-              border: OutlineInputBorder(),
-              suffixIcon: Icon(Icons.edit_outlined),
-            ),
-            onSubmitted: (_) => _save(say: true),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final e in _examples)
-                ActionChip(
-                    label: Text(e),
-                    onPressed: () => setState(() => _input.text = e)),
-            ],
-          ),
-          const SizedBox(height: 16),
           AiModelPicker(
             model: _model,
             onChanged: (m) => setState(() => _model = m),
-            estimate: 'environ ${usd(_model.cost(4000, 3000))} par message',
+            estimate: '',
           ),
         ],
       );
@@ -1276,6 +1291,7 @@ class _BoxPageState extends State<BoxPage> {
                           maxHeight: MediaQuery.sizeOf(context).height * 0.4),
                       child: TextField(
                         controller: _input,
+                        scrollController: _inputScroll,
                         minLines: 1,
                         maxLines: null,
                         keyboardType: TextInputType.multiline,
