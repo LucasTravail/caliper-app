@@ -7,12 +7,38 @@ import '../printer/printer_client.dart';
 import '../models/box_project.dart';
 import '../models/gear_library.dart';
 import '../models/plate_library.dart';
+import '../models/cad_files.dart';
 import 'box_page.dart';
+import 'cad_page.dart';
 import 'gear_details.dart';
 import 'gear_widgets.dart';
 import 'plate_details.dart';
 import 'plate_painter.dart' show DxfPreview;
 import 'tool_icons.dart';
+import 'ai_model_picker.dart' show usd;
+
+/// Asks « Supprimer ... ? » and, if yes, deletes the 3D project (and its files). True when deleted.
+Future<bool> deleteProjectAsk(BuildContext context,
+    {required String id, required String name, bool files = true}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text('Supprimer « ${name.isEmpty ? 'cette piece' : name} » ?'),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Annuler')),
+        FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Supprimer')),
+      ],
+    ),
+  );
+  if (ok != true) return false;
+  await BoxProjectStore.delete(id);
+  if (files) await CadFiles.delete(id); // only CAO pieces have files
+  return true;
+}
 
 enum LibraryFilter { all, gears, plates, boxes }
 
@@ -79,23 +105,11 @@ class _LibraryPageState extends State<LibraryPage> {
       });
 
   Future<void> _deleteBox(BoxProject b) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text('Supprimer « ${b.name} » ?'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: const Text('Annuler')),
-          FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: const Text('Supprimer')),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    await BoxProjectStore.delete(b.id);
-    if (mounted) _reload();
+    if (await deleteProjectAsk(context,
+            id: b.id, name: b.name, files: b.cadCode != null) &&
+        mounted) {
+      _reload();
+    }
   }
 
   Future<void> _open(_Entry e) async {
@@ -103,10 +117,12 @@ class _LibraryPageState extends State<LibraryPage> {
         ? GearDetailPage(gear: e.gear!)
         : e.plate != null
             ? PlateDetailPage(plate: e.plate!)
-            : BoxPage(
-                client: widget.client ?? CaliperClient(),
-                project: e.box,
-                printer: widget.printer);
+            : e.box!.cadCode != null
+                ? CadPage(project: e.box, client: widget.client)
+                : BoxPage(
+                    client: widget.client ?? CaliperClient(),
+                    project: e.box,
+                    printer: widget.printer);
     await Navigator.of(context)
         .push(MaterialPageRoute<bool>(builder: (_) => page));
     if (mounted) _reload();
@@ -160,7 +176,7 @@ class _LibraryPageState extends State<LibraryPage> {
                         onSelected: (_) =>
                             setState(() => _filter = LibraryFilter.plates)),
                     ChoiceChip(
-                        label: Text('Boites ($nBoxes)'),
+                        label: Text('3D ($nBoxes)'),
                         selected: _filter == LibraryFilter.boxes,
                         onSelected: (_) =>
                             setState(() => _filter = LibraryFilter.boxes)),
@@ -304,10 +320,13 @@ class _LibraryPageState extends State<LibraryPage> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis),
         const SizedBox(height: 2),
-        Text(s == null
-            ? 'Boite  -  en cours'
-            : 'Boite  -  interieur ${n('width')} x ${n('depth')} x ${n('height')} mm'),
-        Text('${_date(b.updatedAt)}  -  appui long pour supprimer',
+        Text(b.cadCode != null
+            ? 'CAO par IA'
+            : s == null
+                ? 'Boite  -  en cours'
+                : 'Boite  -  interieur ${n('width')} x ${n('depth')} x ${n('height')} mm'),
+        Text(
+            '${_date(b.updatedAt)}${b.spent > 0 ? '  -  IA : ${usd(b.spent)}' : ''}',
             style: text.bodySmall),
       ],
     );

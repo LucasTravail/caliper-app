@@ -37,7 +37,11 @@ import 'tool_icons.dart';
 /// The project (name, conversation, plan) is kept on the phone from the first message.
 class BoxPage extends StatefulWidget {
   const BoxPage(
-      {super.key, required this.client, this.network, this.project, this.printer});
+      {super.key,
+      required this.client,
+      this.network,
+      this.project,
+      this.printer});
 
   final CaliperClient client;
 
@@ -63,13 +67,16 @@ class _Bubble {
 
 class _BoxPageState extends State<BoxPage> {
   final List<_Bubble> _log = [];
-  final List<Map<String, dynamic>> _history = []; // what the model gets back each turn
+  final List<Map<String, dynamic>> _history =
+      []; // what the model gets back each turn
   final TextEditingController _input = TextEditingController();
   final ScrollController _inputScroll = ScrollController();
-  bool _reopened = false; // the project comes from the library and nothing was sent yet
+  bool _reopened =
+      false; // the project comes from the library and nothing was sent yet
   String? _thumb; // picture of the part, kept with the project for the library
   GearMesh? _thumbOf; // the mesh the picture was made from
-  bool _nameAuto = true; // the title is the app's own until the user renames the project
+  bool _nameAuto =
+      true; // the title is the app's own until the user renames the project
   final TextEditingController _name = TextEditingController();
   final ScrollController _scroll = ScrollController();
   final List<Uint8List> _photos = [];
@@ -131,7 +138,8 @@ class _BoxPageState extends State<BoxPage> {
 
   // ---- the project ----
 
-  String get _title => _name.text.trim().isEmpty ? 'Modelisation 3D' : _name.text.trim();
+  String get _title =>
+      _name.text.trim().isEmpty ? 'Modelisation 3D' : _name.text.trim();
 
   Future<void> _save({bool say = false}) async {
     if (_name.text.trim().isEmpty) {
@@ -158,7 +166,8 @@ class _BoxPageState extends State<BoxPage> {
     setState(() {});
     if (say) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('« ${_name.text.trim()} » enregistre dans Ma bibliotheque.'),
+        content:
+            Text('« ${_name.text.trim()} » enregistre dans Ma bibliotheque.'),
         action: SnackBarAction(
           label: 'Voir',
           onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
@@ -211,7 +220,8 @@ class _BoxPageState extends State<BoxPage> {
         content: TextField(controller: c, autofocus: true),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Annuler')),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, c.text.trim()),
               child: const Text('OK')),
@@ -235,7 +245,8 @@ class _BoxPageState extends State<BoxPage> {
     if (r != null) {
       for (final q in r.questions) {
         if (q.isPhoto) continue;
-        final a = q.kind == 'choice' ? _picked[q.id] : _answers[q.id]?.text.trim();
+        final a =
+            q.kind == 'choice' ? _picked[q.id] : _answers[q.id]?.text.trim();
         if (a != null && a.isNotEmpty) {
           lines.add('${q.text} : $a'
               '${q.isMeasure ? ' mm' : (q.kind == 'choice' || q.unit.isEmpty ? '' : ' ${q.unit}')}');
@@ -260,7 +271,8 @@ class _BoxPageState extends State<BoxPage> {
     var key = await ApiKeyStore.read();
     if (key == null) {
       if (!mounted) return;
-      await showDialog<void>(context: context, builder: (_) => const KeyDialog());
+      await showDialog<void>(
+          context: context, builder: (_) => const KeyDialog());
       key = await ApiKeyStore.read();
       if (key == null) return;
     }
@@ -282,8 +294,12 @@ class _BoxPageState extends State<BoxPage> {
       _error = null;
       _log.add(_Bubble(
           true,
-          (auto != null ? '(La boite ne tient pas : je demande une correction a l\'IA.)' : (text.isEmpty ? '(photos)' : text)) +
-              (faceNames.isEmpty ? '' : '\n(${faceNames.length} face${faceNames.length > 1 ? 's' : ''} : ${faceNames.join(' ; ')})'),
+          (auto != null
+                  ? '(La boite ne tient pas : je demande une correction a l\'IA.)'
+                  : (text.isEmpty ? '(photos)' : text)) +
+              (faceNames.isEmpty
+                  ? ''
+                  : '\n(${faceNames.length} face${faceNames.length > 1 ? 's' : ''} : ${faceNames.join(' ; ')})'),
           photos: photos.length));
       _clearFaces();
       if (_name.text.trim().isEmpty && text.isNotEmpty) {
@@ -314,8 +330,12 @@ class _BoxPageState extends State<BoxPage> {
       _apply(reply);
       await _save();
       // the first time: the assistant gives the project a short title (the user can rename it afterwards)
-      if (_nameAuto && _history.length == 2 && auto == null && text.isNotEmpty) {
-        final t = await BoxChat.title(apiKey: key, firstMessage: text, client: widget.network);
+      if (_nameAuto &&
+          _history.length == 2 &&
+          auto == null &&
+          text.isNotEmpty) {
+        final t = await BoxChat.title(
+            apiKey: key, firstMessage: text, client: widget.network);
         if (t != null && mounted && _nameAuto) {
           setState(() => _name.text = t);
           await _save();
@@ -336,7 +356,8 @@ class _BoxPageState extends State<BoxPage> {
     if (mounted && _spec != null && _problems.isNotEmpty && _fixTries < 2) {
       _fixTries++;
       await _send(
-          auto: '[L\'application n\'a pas pu construire la boite : ${_problems.join(' ')} Corrige la spec (sans redemander les mesures deja donnees).]');
+          auto:
+              '[L\'application n\'a pas pu construire la boite : ${_problems.join(' ')} Corrige la spec (sans redemander les mesures deja donnees).]');
     }
   }
 
@@ -464,7 +485,11 @@ class _BoxPageState extends State<BoxPage> {
     for (var i = 0; i < _faces.length; i++) {
       final p = _facePart[i];
       final off = p < r.offsets.length ? r.offsets[p] : const [0.0, 0.0, 0.0];
-      lines.add('${i + 1}. ${_faces[i].describe(shift: [off[0] - shifts[p], off[1], off[2]], part: r.names[p])}');
+      lines.add('${i + 1}. ${_faces[i].describe(shift: [
+            off[0] - shifts[p],
+            off[1],
+            off[2]
+          ], part: r.names[p])}');
     }
     return '\n[Faces choisies par l\'utilisateur sur la piece (memes axes et memes coordonnees que ton "solid" : '
         'X vers la droite, Y vers l\'arriere, Z vers le haut) :\n${lines.join('\n')}\n'
@@ -489,7 +514,8 @@ class _BoxPageState extends State<BoxPage> {
         _problems = const [];
         _setSolid(reply.solid!);
       } else {
-        final spec = reply.spec ?? _spec; // keep the last good plan if this answer has none
+        final spec = reply.spec ??
+            _spec; // keep the last good plan if this answer has none
         if (spec != null) {
           _setSpec(spec);
           if (reply.spec != null) {
@@ -529,7 +555,8 @@ class _BoxPageState extends State<BoxPage> {
     try {
       final ok = await _speech.initialize(
         onStatus: (s) {
-          if ((s == 'done' || s == 'notListening') && _wantListening) _restartListening();
+          if ((s == 'done' || s == 'notListening') && _wantListening)
+            _restartListening();
         },
         onError: (e) {
           if (!_wantListening) return;
@@ -544,7 +571,8 @@ class _BoxPageState extends State<BoxPage> {
       );
       if (!ok) {
         if (mounted) {
-          setState(() => _error = 'Reconnaissance vocale indisponible sur ce telephone.');
+          setState(() =>
+              _error = 'Reconnaissance vocale indisponible sur ce telephone.');
         }
         return;
       }
@@ -556,7 +584,8 @@ class _BoxPageState extends State<BoxPage> {
       // microphone is brought back as long as the user has not closed it
       _micWatch?.cancel();
       _micWatch = Timer.periodic(const Duration(milliseconds: 700), (_) {
-        if (_wantListening && mounted && !_restarting && !_speech.isListening) _restartListening();
+        if (_wantListening && mounted && !_restarting && !_speech.isListening)
+          _restartListening();
       });
     } catch (_) {
       _wantListening = false;
@@ -571,7 +600,8 @@ class _BoxPageState extends State<BoxPage> {
   }
 
   // silence and "nothing understood" are not reasons to close the microphone
-  bool _retryable(String m) => m.contains('no_match') || m.contains('timeout') || m.contains('busy');
+  bool _retryable(String m) =>
+      m.contains('no_match') || m.contains('timeout') || m.contains('busy');
 
   Future<void> _restartListening() async {
     if (_restarting || !_wantListening || !mounted) return;
@@ -603,7 +633,10 @@ class _BoxPageState extends State<BoxPage> {
       listenFor: const Duration(minutes: 30),
       pauseFor: const Duration(minutes: 30),
       listenOptions: SpeechListenOptions(
-          partialResults: true, localeId: 'fr_FR', cancelOnError: false, listenMode: ListenMode.dictation),
+          partialResults: true,
+          localeId: 'fr_FR',
+          cancelOnError: false,
+          listenMode: ListenMode.dictation),
       onResult: (r) {
         // the words of a session that has been replaced are not written
         if (!mounted || !_wantListening || session != _micSession) return;
@@ -611,17 +644,21 @@ class _BoxPageState extends State<BoxPage> {
         if (w.isEmpty) return;
         // after a pause the phone may start a new sentence in the same session and drop the previous words: what was
         // recognised before is then written for good, and the new words come after it
-        if (_micLast.isNotEmpty && _micLast.split(' ').first.toLowerCase() != w.split(' ').first.toLowerCase()) {
+        if (_micLast.isNotEmpty &&
+            _micLast.split(' ').first.toLowerCase() !=
+                w.split(' ').first.toLowerCase()) {
           _micBase = _micBase.isEmpty ? _micLast : '$_micBase $_micLast';
         }
         _micLast = w;
         setState(() {
           _input.text = _micBase.isEmpty ? w : '$_micBase $w';
-          _input.selection = TextSelection.collapsed(offset: _input.text.length);
+          _input.selection =
+              TextSelection.collapsed(offset: _input.text.length);
         });
         // the field shows the end of what is being said, not its beginning
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (_inputScroll.hasClients) _inputScroll.jumpTo(_inputScroll.position.maxScrollExtent);
+          if (_inputScroll.hasClients)
+            _inputScroll.jumpTo(_inputScroll.position.maxScrollExtent);
         });
         if (r.finalResult) {
           _micBase = _input.text.trim();
@@ -641,8 +678,8 @@ class _BoxPageState extends State<BoxPage> {
   }
 
   Future<void> _addPhoto(ImageSource source) async {
-    final f = await ImagePicker()
-        .pickImage(source: source, maxWidth: 1600, maxHeight: 1600, imageQuality: 85);
+    final f = await ImagePicker().pickImage(
+        source: source, maxWidth: 1600, maxHeight: 1600, imageQuality: 85);
     if (f == null) return;
     final b = await f.readAsBytes();
     if (mounted) setState(() => _photos.add(b));
@@ -676,22 +713,29 @@ class _BoxPageState extends State<BoxPage> {
 
   // ---- measuring ----
 
-  List<BoxQuestion> get _measureQuestions =>
-      [for (final q in _reply?.questions ?? const <BoxQuestion>[]) if (q.isMeasure) q];
+  List<BoxQuestion> get _measureQuestions => [
+        for (final q in _reply?.questions ?? const <BoxQuestion>[])
+          if (q.isMeasure) q
+      ];
 
   /// The board with the arrow to measure; when that arrow is small on the whole board, a close-up under it shows exactly what to
   /// measure, and a frame on the board shows where the close-up is.
   Widget _boardDiagram(BoardLayout layout, List<MeasureArrow?> arrows, int i) {
     final zoom = BoardSchematic.closeUp(layout, arrows[i]!);
-    if (zoom == null) return BoardSchematic(layout: layout, arrows: arrows, current: i, height: 230);
+    if (zoom == null)
+      return BoardSchematic(
+          layout: layout, arrows: arrows, current: i, height: 230);
     return Column(children: [
-      BoardSchematic(layout: layout, arrows: arrows, current: i, height: 150, mark: zoom),
+      BoardSchematic(
+          layout: layout, arrows: arrows, current: i, height: 150, mark: zoom),
       const SizedBox(height: 6),
-      BoardSchematic(layout: layout, arrows: arrows, current: i, height: 260, view: zoom),
+      BoardSchematic(
+          layout: layout, arrows: arrows, current: i, height: 260, view: zoom),
     ]);
   }
 
-  List<MeasureArrow?> get _arrows => [for (final q in _measureQuestions) q.arrow];
+  List<MeasureArrow?> get _arrows =>
+      [for (final q in _measureQuestions) q.arrow];
 
   /// Measures every `measure` question with the Caliper, one after the other: the flat view shows the current one.
   Future<void> _measure() async {
@@ -719,7 +763,9 @@ class _BoxPageState extends State<BoxPage> {
                       : 'Mesurez la fleche bleue du plan.',
                   diagram: (ctx) => layout != null && qs[i].arrow != null
                       ? _boardDiagram(layout, arrows, i)
-                      : FigureDiagram(figure: qs[i].figure, letter: String.fromCharCode(65 + i)),
+                      : FigureDiagram(
+                          figure: qs[i].figure,
+                          letter: String.fromCharCode(65 + i)),
                 ),
             ],
             onDone: (v) => Navigator.of(c).pop(v),
@@ -732,7 +778,8 @@ class _BoxPageState extends State<BoxPage> {
       for (var i = 0; i < qs.length; i++) {
         final v = values[i];
         if (v != null) {
-          (_answers[qs[i].id] ??= TextEditingController()).text = v.toStringAsFixed(2);
+          (_answers[qs[i].id] ??= TextEditingController()).text =
+              v.toStringAsFixed(2);
         }
       }
     });
@@ -747,10 +794,15 @@ class _BoxPageState extends State<BoxPage> {
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Remise a zero'),
-        content: const Text('Effacer cette conversation et repartir de zero ? Ce qui est dans Ma bibliotheque reste.'),
+        content: const Text(
+            'Effacer cette conversation et repartir de zero ? Ce qui est dans Ma bibliotheque reste.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuler')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Remettre a zero')),
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Annuler')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Remettre a zero')),
         ],
       ),
     );
@@ -781,6 +833,14 @@ class _BoxPageState extends State<BoxPage> {
     });
   }
 
+  Future<void> _delete() async {
+    if (await deleteProjectAsk(context,
+            id: _projectId, name: _name.text.trim(), files: false) &&
+        mounted) {
+      Navigator.of(context).pop(true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -790,6 +850,12 @@ class _BoxPageState extends State<BoxPage> {
           child: Text(_title, overflow: TextOverflow.ellipsis),
         ),
         actions: [
+          if (_log.isNotEmpty && !_busy)
+            IconButton(
+              tooltip: 'Supprimer',
+              onPressed: _delete,
+              icon: const Icon(Icons.delete_outline),
+            ),
           IconButton(
             tooltip: 'Enregistrer dans Ma bibliotheque',
             onPressed: () => _save(say: true),
@@ -860,7 +926,8 @@ class _BoxPageState extends State<BoxPage> {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Center(child: ToolIcon(ToolKind.box, size: 64, color: scheme.primary)),
+          Center(
+              child: ToolIcon(ToolKind.box, size: 64, color: scheme.primary)),
           const SizedBox(height: 8),
           Text('Quelle boite voulez-vous ?',
               style: text.titleLarge, textAlign: TextAlign.center),
@@ -890,7 +957,8 @@ class _BoxPageState extends State<BoxPage> {
         if (_error != null)
           Card(
             color: scheme.errorContainer,
-            child: Padding(padding: const EdgeInsets.all(12), child: Text(_error!)),
+            child: Padding(
+                padding: const EdgeInsets.all(12), child: Text(_error!)),
           ),
         if (!_busy && r != null) ..._questions(context, r),
         if (_spec != null) _boxCard(context),
@@ -915,7 +983,9 @@ class _BoxPageState extends State<BoxPage> {
         constraints:
             BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.85),
         decoration: BoxDecoration(
-          color: b.fromUser ? scheme.primaryContainer : scheme.surfaceContainerHigh,
+          color: b.fromUser
+              ? scheme.primaryContainer
+              : scheme.surfaceContainerHigh,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Column(
@@ -1058,7 +1128,8 @@ class _BoxPageState extends State<BoxPage> {
               Text(_problems.join('\n'), style: TextStyle(color: scheme.error))
             else if (_preview != null || _building) ...[
               if (_building) const LinearProgressIndicator(),
-              if (_preview != null) GearViewer(mesh: _preview!, height: 240, yaw: 0.6, pitch: 0.9),
+              if (_preview != null)
+                GearViewer(mesh: _preview!, height: 240, yaw: 0.6, pitch: 0.9),
               const SizedBox(height: 8),
               Row(children: [
                 Expanded(
@@ -1122,7 +1193,8 @@ class _BoxPageState extends State<BoxPage> {
               )
             else ...[
               if (r != null && r.problems.isNotEmpty)
-                Text(r.problems.join('\n'), style: TextStyle(color: scheme.error)),
+                Text(r.problems.join('\n'),
+                    style: TextStyle(color: scheme.error)),
               if (_solidPreview != null) ...[
                 GearViewer(
                   mesh: _solidPreview!,
@@ -1144,7 +1216,9 @@ class _BoxPageState extends State<BoxPage> {
                 if (_selecting && _faces.isEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
-                    child: Text('Touchez les faces concernees, puis ecrivez ce que vous voulez.', style: text.bodySmall),
+                    child: Text(
+                        'Touchez les faces concernees, puis ecrivez ce que vous voulez.',
+                        style: text.bodySmall),
                   ),
                 if (_faces.isNotEmpty)
                   Wrap(spacing: 6, children: [
@@ -1190,7 +1264,10 @@ class _BoxPageState extends State<BoxPage> {
       builder: (_) => PrintPage(
         printer: widget.printer!,
         title: _title,
-        parts: [for (var i = 0; i < r.meshes.length; i++) SlicePart(r.names[i], r.meshes[i].tris)],
+        parts: [
+          for (var i = 0; i < r.meshes.length; i++)
+            SlicePart(r.names[i], r.meshes[i].tris)
+        ],
       ),
     ));
   }
@@ -1198,7 +1275,8 @@ class _BoxPageState extends State<BoxPage> {
   Future<void> _shareSolid(int i) async {
     final r = _solid;
     if (r == null || i >= r.meshes.length) return;
-    String slug(String s) => s.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_').toLowerCase();
+    String slug(String s) =>
+        s.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_').toLowerCase();
     await shareBytes(
       '${slug(caliperTitle(_title))}_${slug(r.names[i])}.stl',
       writeBinaryStl(r.meshes[i], header: 'Linea piece'),
@@ -1269,7 +1347,8 @@ class _BoxPageState extends State<BoxPage> {
                             child: GestureDetector(
                               onTap: () => setState(() => _photos.removeAt(i)),
                               child: const CircleAvatar(
-                                  radius: 9, child: Icon(Icons.close, size: 12)),
+                                  radius: 9,
+                                  child: Icon(Icons.close, size: 12)),
                             ),
                           ),
                         ]),
@@ -1297,7 +1376,9 @@ class _BoxPageState extends State<BoxPage> {
                         keyboardType: TextInputType.multiline,
                         textInputAction: TextInputAction.newline,
                         decoration: InputDecoration(
-                          hintText: _listening ? 'Je vous ecoute...' : 'Votre message',
+                          hintText: _listening
+                              ? 'Je vous ecoute...'
+                              : 'Votre message',
                           isDense: true,
                           border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(18)),

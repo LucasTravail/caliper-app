@@ -1,0 +1,12 @@
+# Jamais envoyes a Google : secrets, journaux, projets locaux
+.env
+.env.*
+server.log
+projects/
+__pycache__/
+static/phone/
+static/phone.html
+start-hidden.vbs
+start.ps1
+docker-compose.yml
+Caddyfile

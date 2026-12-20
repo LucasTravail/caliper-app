@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CAO par IA</title>
+<style>
+  :root { --bg:#0e1217; --panel:#161c24; --panel2:#1d2530; --line:#2a3441; --text:#e8eef5; --dim:#93a1b1; --blue:#2f8cff; --orange:#ff9800; }
+  * { box-sizing: border-box; }
+  html, body { height:100%; margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  button { font:inherit; color:var(--text); background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:6px 12px; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--blue); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.primary { background:var(--blue); border-color:var(--blue); color:#fff; }
+  button.on { background:var(--orange); border-color:var(--orange); color:#111; }
+  #app { display:grid; grid-template-rows:auto 1fr; height:100%; }
+  header { display:flex; gap:8px; align-items:center; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0 8px 0 0; font-weight:700; }
+  #name { font-weight:600; cursor:pointer; padding:4px 8px; border-radius:6px; }
+  #name:hover { background:var(--panel2); }
+  .sp { flex:1; }
+  main { display:grid; grid-template-columns: minmax(0,1fr) 440px; min-height:0; }
+  @media (max-width: 900px) { main { grid-template-columns:1fr; grid-template-rows: 45% 55%; } }
+  #left { position:relative; min-height:0; display:flex; flex-direction:column; }
+  #view { position:relative; flex:1; min-height:0; }
+  #view canvas { display:block; width:100%; height:100%; }
+  #tools { position:absolute; top:10px; left:10px; display:flex; gap:6px; flex-wrap:wrap; }
+  #info { position:absolute; left:12px; bottom:10px; color:var(--dim); font-size:13px; pointer-events:none; }
+  #faces { position:absolute; right:10px; top:10px; display:flex; flex-direction:column; gap:4px; align-items:flex-end; max-width:55%; }
+  .chip { background:rgba(255,152,0,.15); border:1px solid var(--orange); color:#ffd9a0; border-radius:14px; padding:2px 10px; font-size:12.5px; cursor:pointer; }
+  #codebox { display:none; border-top:1px solid var(--line); background:var(--panel); padding:8px; }
+  #codebox textarea { width:100%; height:200px; background:#0b0f14; color:#cfe3ff; border:1px solid var(--line); border-radius:8px; font:13px/1.4 Consolas, monospace; padding:8px; resize:vertical; }
+  #codebox .row { display:flex; gap:8px; align-items:center; margin-top:6px; }
+  #err { color:#ff7b7b; font-size:13px; }
+  aside { display:flex; flex-direction:column; min-height:0; border-left:1px solid var(--line); background:var(--panel); }
+  #chat { flex:1; overflow:auto; padding:12px; }
+  .msg { max-width:92%; margin:6px 0; padding:9px 13px; border-radius:14px; white-space:pre-wrap; word-wrap:break-word; }
+  .user { margin-left:auto; background:#1c3a63; }
+  .bot { background:var(--panel2); }
+  .note { color:var(--dim); font-size:13px; text-align:center; margin:14px 0; }
+  .card { background:var(--panel2); border:1px solid var(--line); border-radius:12px; padding:12px; margin:8px 0; }
+  .card label { display:block; font-weight:600; margin:8px 0 4px; }
+  .card input[type=text], .card input[type=number] { width:100%; padding:6px 8px; background:#0b0f14; color:var(--text); border:1px solid var(--line); border-radius:6px; font:inherit; }
+  .opts { display:flex; gap:6px; flex-wrap:wrap; }
+  .opts button.sel { background:var(--blue); border-color:var(--blue); }
+  #composer { border-top:1px solid var(--line); padding:8px; }
+  #thumbs { display:flex; gap:6px; margin-bottom:6px; flex-wrap:wrap; }
+  #thumbs div { position:relative; }
+  #thumbs img { width:56px; height:56px; object-fit:cover; border-radius:8px; display:block; }
+  #thumbs b { position:absolute; top:-5px; right:-5px; width:18px; height:18px; line-height:16px; text-align:center; border-radius:9px; background:#444; cursor:pointer; font-size:12px; }
+  #row { display:flex; gap:6px; align-items:flex-end; }
+  #text { flex:1; resize:none; max-height:220px; min-height:40px; background:#0b0f14; color:var(--text); border:1px solid var(--line); border-radius:12px; padding:9px 12px; font:inherit; }
+  .spin { display:inline-block; width:14px; height:14px; border:2px solid var(--dim); border-top-color:var(--blue); border-radius:50%; animation:r 0.8s linear infinite; vertical-align:-2px; margin-right:8px; }
+  @keyframes r { to { transform:rotate(360deg); } }
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:14px; min-width:340px; max-height:80vh; }
+  dialog::backdrop { background:rgba(0,0,0,.55); }
+  .proj { display:flex; gap:8px; align-items:center; padding:8px 4px; border-bottom:1px solid var(--line); }
+  .proj a { flex:1; cursor:pointer; }
+  .proj small { color:var(--dim); }
+</style>
+<script>if(location.search.includes("embed"))document.write("<style>header h1{display:none}</style>")</script></head>
+<body>
+<div id="app">
+  <header>
+    <h1>CAO par IA</h1>
+    <span id="name" title="Renommer">Nouvelle piece</span>
+    <span class="sp"></span>
+    <button id="bNew">Nouveau</button>
+    <button id="bProj">Projets</button>
+    <button id="bStep" disabled>STEP</button>
+    <button id="bStl" disabled>STL</button>
+    <button id="bCode" disabled>Code</button>
+  </header>
+  <main>
+    <section id="left">
+      <div id="view">
+        <div id="tools">
+          <button id="bSel" disabled title="Touchez des faces de la piece, puis ecrivez ce que vous voulez">Choisir des faces</button>
+          <button id="bReset" disabled>Recentrer</button>
+          <button id="bEdges" class="on" disabled>Aretes</button>
+        </div>
+        <div id="faces"></div>
+        <div id="info"></div>
+      </div>
+      <div id="codebox">
+        <textarea id="code" spellcheck="false"></textarea>
+        <div class="row"><button id="bRun" class="primary">Executer ce code</button><span id="err"></span></div>
+      </div>
+    </section>
+    <aside>
+      <div id="chat"><div class="note" id="hello">Decrivez la piece : forme, cotes, trous... ou collez une photo.</div></div>
+      <div id="composer">
+        <div id="thumbs"></div>
+        <div id="row">
+          <button id="bPhoto" title="Photo">📎</button>
+          <textarea id="text" rows="1" placeholder="Votre piece"></textarea>
+          <button id="bMic" title="Dicter">🎤</button>
+          <button id="bSend" class="primary">Envoyer</button>
+        </div>
+        <input type="file" id="file" accept="image/*" multiple hidden>
+      </div>
+    </aside>
+  </main>
+</div>
+<dialog id="dlg"><div id="dlgBody"></div><div style="text-align:right;margin-top:10px"><button id="dlgClose">Fermer</button></div></dialog>
+
+<script type="importmap">{ "imports": { "three": "/static/three/three.module.js" } }</script>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

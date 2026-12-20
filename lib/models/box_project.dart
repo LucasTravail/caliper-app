@@ -36,7 +36,8 @@ class BoardPart {
 /// A shape of a drawing the assistant makes of the thing to measure, on a canvas 200 wide and 100 high (y down):
 /// `rect` and `ellipse` fill the box (x1,y1)-(x2,y2) (`round`: rounded corners), `line` goes from (x1,y1) to (x2,y2).
 class DrawnShape {
-  const DrawnShape(this.type, this.x1, this.y1, this.x2, this.y2, {this.round = false, this.fill = false});
+  const DrawnShape(this.type, this.x1, this.y1, this.x2, this.y2,
+      {this.round = false, this.fill = false});
   final String type;
   final double x1, y1, x2, y2;
   final bool round, fill;
@@ -69,7 +70,8 @@ class FigureDrawing {
         caption = w.join(' ');
         continue;
       }
-      if (!const ['rect', 'ellipse', 'line', 'dim'].contains(t) || w.length < 4) continue;
+      if (!const ['rect', 'ellipse', 'line', 'dim'].contains(t) || w.length < 4)
+        continue;
       final a = [for (final v in w.take(4)) n(v)];
       if (a.contains(null)) continue;
       final flags = w.skip(4);
@@ -91,23 +93,35 @@ class FigureDrawing {
 /// `connector`, `board`, `slot`, `wall`, `box`) and which jaws of the caliper to use (`outer`, `inner`, `depth`). The assistant can
 /// also make its own [drawing] of the object (a pen seen end-on for its diameter, from the side for its length...).
 class MeasureFigure {
-  const MeasureFigure(this.kind, this.shape, this.jaws, [this.drawing]);
+  const MeasureFigure(this.kind, this.shape, this.jaws,
+      [this.drawing, this.ctx = '']);
   final String kind, shape, jaws;
+
+  /// What the dimension belongs to when it matters for the picture (`motor`).
+  final String ctx;
   final FigureDrawing? drawing;
 
   /// A map (older saved conversations) or "diameter hole outer | ellipse ...; dim ...; cap ..." as the assistant writes it.
   static MeasureFigure? tryParse(Object? j) {
     if (j is String) {
       final bar = j.indexOf('|');
-      final head = (bar < 0 ? j : j.substring(0, bar)).trim().split(RegExp(r'\s+'));
+      final head =
+          (bar < 0 ? j : j.substring(0, bar)).trim().split(RegExp(r'\s+'));
       if (head.isEmpty || head.first.isEmpty) return null;
-      return MeasureFigure(head.first, head.length > 1 ? head[1] : 'box', head.length > 2 ? head[2] : 'outer',
-          bar < 0 ? null : FigureDrawing.tryParse(j.substring(bar + 1)));
+      return MeasureFigure(
+          head.first,
+          head.length > 1 ? head[1] : 'box',
+          head.length > 2 ? head[2] : 'outer',
+          bar < 0 ? null : FigureDrawing.tryParse(j.substring(bar + 1)),
+          head.length > 3 ? head[3] : '');
     }
     if (j is! Map) return null;
-    final k = '${j['kind'] ?? ''}', s = '${j['shape'] ?? ''}', w = '${j['jaws'] ?? ''}';
+    final k = '${j['kind'] ?? ''}',
+        s = '${j['shape'] ?? ''}',
+        w = '${j['jaws'] ?? ''}';
     if (k.isEmpty) return null;
-    return MeasureFigure(k, s.isEmpty ? 'box' : s, w.isEmpty ? 'outer' : w, FigureDrawing.tryParse(j['drawing']));
+    return MeasureFigure(k, s.isEmpty ? 'box' : s, w.isEmpty ? 'outer' : w,
+        FigureDrawing.tryParse(j['drawing']));
   }
 }
 
@@ -150,6 +164,7 @@ class BoxProject {
     this.model,
     this.spent = 0,
     this.thumb,
+    this.cadCode,
   });
 
   final String id;
@@ -174,6 +189,9 @@ class BoxProject {
   /// A small picture (PNG, base64) of the 3D part, for the library.
   String? thumb;
 
+  /// The CadQuery code of the part when the project comes from "CAO par IA" (its STL and STEP are files, see CadFiles).
+  String? cadCode;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
@@ -186,13 +204,14 @@ class BoxProject {
         if (model != null) 'model': model,
         'spent': spent,
         if (thumb != null) 'thumb': thumb,
+        if (cadCode != null) 'cad': cadCode,
       };
 
   factory BoxProject.fromJson(Map<String, dynamic> j) => BoxProject(
         id: j['id'] as String,
         name: (j['name'] as String?) ?? 'Boite',
-        updatedAt:
-            DateTime.tryParse(j['updatedAt'] as String? ?? '') ?? DateTime.now(),
+        updatedAt: DateTime.tryParse(j['updatedAt'] as String? ?? '') ??
+            DateTime.now(),
         history: [
           for (final h in (j['history'] as List? ?? const []))
             Map<String, dynamic>.from(h as Map)
@@ -209,6 +228,7 @@ class BoxProject {
         model: j['model'] as String?,
         spent: (j['spent'] as num?)?.toDouble() ?? 0,
         thumb: j['thumb'] as String?,
+        cadCode: j['cad'] as String?,
       );
 }
 
@@ -236,8 +256,8 @@ class BoxProjectStore {
     p.updatedAt = DateTime.now();
     final all = await load();
     final next = [p, ...all.where((e) => e.id != p.id)];
-    await (await SharedPreferences.getInstance()).setStringList(
-        _key, [for (final e in next) jsonEncode(e.toJson())]);
+    await (await SharedPreferences.getInstance())
+        .setStringList(_key, [for (final e in next) jsonEncode(e.toJson())]);
   }
 
   static Future<void> delete(String id) async {
@@ -253,16 +273,19 @@ class BoxProjectStore {
     var t = firstMessage.trim().split('\n').first;
     // take off, one after the other, the words that only say "I want a box for": the rest is the name
     final lead = [
-      RegExp(r'^(je veux|je voudrais|j\x27aimerais|fais[- ]moi|fabrique[- ]moi|fabrique|fais|faire)\s+',
+      RegExp(
+          r'^(je veux|je voudrais|j\x27aimerais|fais[- ]moi|fabrique[- ]moi|fabrique|fais|faire)\s+',
           caseSensitive: false),
       RegExp(r'^(une|un|des|la|le)\s+', caseSensitive: false),
-      RegExp(r'^(bo[iî]te|bo[iî]tier|boitier|bo[iî]te)\s+(pour|de|d\x27|a|à)\s*',
+      RegExp(
+          r'^(bo[iî]te|bo[iî]tier|boitier|bo[iî]te)\s+(pour|de|d\x27|a|à)\s*',
           caseSensitive: false),
       RegExp(r'^(un|une|mon|ma|mes|le|la|l\x27|les)\s*', caseSensitive: false),
     ];
     for (final r in lead) {
       t = t.replaceFirst(r, '');
-    }    t = t.trim();
+    }
+    t = t.trim();
     if (t.isEmpty) return 'Boite';
     if (t.length > 28) t = '${t.substring(0, 28).trim()}...';
     return t[0].toUpperCase() + t.substring(1);

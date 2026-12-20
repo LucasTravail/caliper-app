@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../models/mesh_smooth.dart';
 import '../models/gear.dart';
 
 /// A sample gear used for the drawings (schematics and icons): 18 teeth, to look like a gear whatever the real one is.
@@ -336,6 +337,10 @@ class _IconPainter extends CustomPainter {
 }
 
 /// The 3D gear, shown with flat shading: drag to turn it, pinch to zoom.
+/// Something drawn over the 3D view; [project] turns a point of the model (mm) into its position on the screen.
+typedef ViewerOverlay = void Function(Canvas canvas, Size size,
+    Offset Function(double x, double y, double z) project);
+
 class GearViewer extends StatefulWidget {
   const GearViewer({
     super.key,
@@ -349,10 +354,26 @@ class GearViewer extends StatefulWidget {
     this.plate,
     this.onTriangleTap,
     this.highlight,
+    this.smooth = false,
+    this.overlay,
+    this.zoom = 1,
+    this.focus,
+    this.animate = false,
   });
+
+  /// First zoom, and the point of the model (mm) at the centre of the view (null: the middle of the part).
+  final double zoom;
+  final List<double>? focus;
+
+  /// Changes of [yaw], [pitch], [zoom] and [focus] move the camera smoothly to the new view instead of jumping (and the first view
+  /// comes in from an overall view); [overlay] fades in once the camera has arrived.
+  final bool animate;
 
   final GearMesh mesh;
   final double height;
+
+  /// Drawn over the part (dimension lines...): [project] gives the screen position of a point of the model (mm), in the current view.
+  final ViewerOverlay? overlay;
 
   /// When set, a tap on the part gives the index of the triangle touched (in [mesh]); the triangles of [highlight] are drawn in orange.
   final void Function(int triangle)? onTriangleTap;
@@ -368,6 +389,10 @@ class GearViewer extends StatefulWidget {
   final Color color;
   final GearMesh? plate;
 
+  /// Draw a CAD part without stripes: long triangles are cut up and the shading is smooth on rounded surfaces. (Triangle numbers given
+  /// to [onTriangleTap] and [highlight] stay those of [mesh].)
+  final bool smooth;
+
   /// First point of view: turn about the vertical axis, and tilt (0 = looking straight down, 1.57 = from the side).
   final double yaw, pitch;
 
@@ -375,40 +400,150 @@ class GearViewer extends StatefulWidget {
   State<GearViewer> createState() => _GearViewerState();
 }
 
-class _GearViewerState extends State<GearViewer> {
+class _GearViewerState extends State<GearViewer>
+    with SingleTickerProviderStateMixin {
   late double _yaw = widget.yaw, _pitch = widget.pitch;
-  double _zoom = 1, _startZoom = 1;
+  late double _zoom = widget.zoom;
+  double _startZoom = 1;
+
+  /// The point of the model at the centre of the view.
+  double _fx = 0, _fy = 0, _fz = 0;
+
+  /// The camera move: from the view of the start of the move to the target one.
+  late final AnimationController _move = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1100))
+    ..addListener(_step);
+  List<double> _from = const [], _to = const [];
+  Offset _panFrom = Offset.zero;
+  double _overlayAlpha = 1;
   Offset _pan = Offset.zero; // in pixels, two fingers
   late Float32List _normals; // per triangle
-  late Float32List _centres; // per triangle (x, y, z), relative to the centre of the part
-  late double _radius; // distance from the centre of the part to its farthest point, for the scale
-  double _cx = 0, _cy = 0, _cz = 0; // the centre of the bounding box of the part
+  late Float32List
+      _centres; // per triangle (x, y, z), relative to the centre of the part
+  late double
+      _radius; // distance from the centre of the part to its farthest point, for the scale
+  double _cx = 0,
+      _cy = 0,
+      _cz = 0; // the centre of the bounding box of the part
 
   @override
   void initState() {
     super.initState();
     _prepare();
+    _setFocus(widget.focus);
+    if (widget.animate) {
+      // come in from an overall view of the whole object
+      _yaw = 0.6;
+      _pitch = 1.0;
+      _zoom = 0.85;
+      _fx = _cx;
+      _fy = _cy;
+      _fz = _cz;
+      _overlayAlpha = 0;
+      _flyTo();
+    }
+  }
+
+  @override
+  void dispose() {
+    _move.dispose();
+    super.dispose();
+  }
+
+  void _setFocus(List<double>? f) {
+    _fx = f == null ? _cx : f[0];
+    _fy = f == null ? _cy : f[1];
+    _fz = f == null ? _cz : f[2];
+  }
+
+  List<double> get _target => [
+        widget.yaw,
+        widget.pitch,
+        widget.zoom,
+        widget.focus?[0] ?? _cx,
+        widget.focus?[1] ?? _cy,
+        widget.focus?[2] ?? _cz,
+      ];
+
+  /// Starts the move from the current view to the one the widget asks for.
+  void _flyTo() {
+    var yaw = _yaw;
+    final to = _target;
+    // the shorter way round
+    while (to[0] - yaw > math.pi) {
+      yaw += 2 * math.pi;
+    }
+    while (to[0] - yaw < -math.pi) {
+      yaw -= 2 * math.pi;
+    }
+    _from = [yaw, _pitch, _zoom, _fx, _fy, _fz];
+    _to = to;
+    _panFrom = _pan;
+    _move.forward(from: 0);
+  }
+
+  void _step() {
+    final t = Curves.easeInOutCubic.transform(_move.value);
+    double at(int i) => _from[i] + (_to[i] - _from[i]) * t;
+    setState(() {
+      _yaw = at(0);
+      _pitch = at(1);
+      // the zoom moves in proportion: the same speed going in as going out
+      _zoom = math.exp(
+          math.log(_from[2]) + (math.log(_to[2]) - math.log(_from[2])) * t);
+      _fx = at(3);
+      _fy = at(4);
+      _fz = at(5);
+      _pan = Offset.lerp(_panFrom, Offset.zero, t)!;
+      _overlayAlpha = ((_move.value - 0.7) / 0.3).clamp(0.0, 1.0);
+    });
   }
 
   @override
   void didUpdateWidget(GearViewer old) {
     super.didUpdateWidget(old);
-    if (!identical(old.mesh, widget.mesh) || !identical(old.plate, widget.plate)) _prepare();
+    if (!identical(old.mesh, widget.mesh) ||
+        !identical(old.plate, widget.plate)) {
+      _prepare();
+      _setFocus(widget.focus);
+    }
+    final moved = old.yaw != widget.yaw ||
+        old.pitch != widget.pitch ||
+        old.zoom != widget.zoom ||
+        !_sameFocus(old.focus, widget.focus);
+    if (widget.animate && moved) {
+      _overlayAlpha = 0;
+      _flyTo();
+    }
   }
+
+  static bool _sameFocus(List<double>? a, List<double>? b) =>
+      a == null || b == null
+          ? a == b
+          : a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
 
   GearMesh? _scene; // the plate and the part in one list, the plate first
   int _plateTris = 0;
+  Float32List? _vnormals; // smooth mode: a normal per corner
+  Int32List?
+      _origin; // smooth mode: the triangle of widget.mesh each drawn triangle comes from
 
   void _prepare() {
     final pl = widget.plate;
+    SmoothMesh? sm;
+    if (widget.smooth && pl == null && widget.mesh.count > 0)
+      sm = smoothMesh(widget.mesh.tris);
+    _vnormals = sm?.normals;
+    _origin = sm?.origin;
     if (pl != null) {
       final all = Float32List(pl.tris.length + widget.mesh.tris.length)
         ..setRange(0, pl.tris.length, pl.tris)
-        ..setRange(pl.tris.length, pl.tris.length + widget.mesh.tris.length, widget.mesh.tris);
+        ..setRange(pl.tris.length, pl.tris.length + widget.mesh.tris.length,
+            widget.mesh.tris);
       _scene = GearMesh(all);
       _plateTris = pl.count;
     } else {
-      _scene = widget.mesh;
+      _scene = sm == null ? widget.mesh : GearMesh(sm.tris);
       _plateTris = 0;
     }
     final v = _scene!.tris, n = _scene!.count;
@@ -416,9 +551,13 @@ class _GearViewerState extends State<GearViewer> {
     _centres = Float32List(n * 3);
     // the middle of the bounding box: a box or a plate is not drawn around the origin like a gear
     var minX = double.infinity, minY = double.infinity, minZ = double.infinity;
-    var maxX = -double.infinity, maxY = -double.infinity, maxZ = -double.infinity;
+    var maxX = -double.infinity,
+        maxY = -double.infinity,
+        maxZ = -double.infinity;
     for (var i = 0; i < n * 3; i++) {
-      final x = v[i * 3].toDouble(), y = v[i * 3 + 1].toDouble(), z = v[i * 3 + 2].toDouble();
+      final x = v[i * 3].toDouble(),
+          y = v[i * 3 + 1].toDouble(),
+          z = v[i * 3 + 2].toDouble();
       if (x < minX) minX = x;
       if (x > maxX) maxX = x;
       if (y < minY) minY = y;
@@ -459,7 +598,9 @@ class _GearViewerState extends State<GearViewer> {
             (v[k + q] + v[k + 3 + q] + v[k + 6 + q]) / 3 - mid[q];
       }
       for (var q = 0; q < 3; q++) {
-        final dx = v[k + q * 3] - _cx, dy = v[k + q * 3 + 1] - _cy, dz = v[k + q * 3 + 2] - _cz;
+        final dx = v[k + q * 3] - _cx,
+            dy = v[k + q * 3 + 1] - _cy,
+            dz = v[k + q * 3 + 2] - _cz;
         maxR = math.max(maxR, math.sqrt(dx * dx + dy * dy + dz * dz));
       }
     }
@@ -472,12 +613,17 @@ class _GearViewerState extends State<GearViewer> {
     if (box is! RenderBox || _scene == null) return;
     final size = box.size;
     final v = _scene!.tris, n = _scene!.count;
-    final cyw = math.cos(_yaw), syw = math.sin(_yaw), cp = math.cos(_pitch), sp = math.sin(_pitch);
+    final cyw = math.cos(_yaw),
+        syw = math.sin(_yaw),
+        cp = math.cos(_pitch),
+        sp = math.sin(_pitch);
     final scale = math.min(size.width, size.height) * 0.46 / _radius * _zoom;
     final c = size.center(Offset.zero) + _pan;
     var best = -1;
     var bestDepth = -double.infinity;
-    final sx = List<double>.filled(3, 0), sy = List<double>.filled(3, 0), sz = List<double>.filled(3, 0);
+    final sx = List<double>.filled(3, 0),
+        sy = List<double>.filled(3, 0),
+        sz = List<double>.filled(3, 0);
     for (var i = _plateTris; i < n; i++) {
       final nx = _normals[i * 3] * cyw - _normals[i * 3 + 1] * syw;
       final ny0 = _normals[i * 3] * syw + _normals[i * 3 + 1] * cyw;
@@ -485,17 +631,22 @@ class _GearViewerState extends State<GearViewer> {
       if (nz <= 0 || nx.isNaN) continue;
       for (var q = 0; q < 3; q++) {
         final k = i * 9 + q * 3;
-        final x = v[k] - _cx, y = v[k + 1] - _cy, z = v[k + 2] - _cz;
+        final x = v[k] - _fx, y = v[k + 1] - _fy, z = v[k + 2] - _fz;
         final x1 = x * cyw - y * syw, y1 = x * syw + y * cyw;
         sx[q] = c.dx + x1 * scale;
         sy[q] = c.dy - (y1 * cp + z * sp) * scale;
         sz[q] = -y1 * sp + z * cp;
       }
       // barycentric test
-      final d = (sy[1] - sy[2]) * (sx[0] - sx[2]) + (sx[2] - sx[1]) * (sy[0] - sy[2]);
+      final d =
+          (sy[1] - sy[2]) * (sx[0] - sx[2]) + (sx[2] - sx[1]) * (sy[0] - sy[2]);
       if (d.abs() < 1e-9) continue;
-      final a = ((sy[1] - sy[2]) * (p.dx - sx[2]) + (sx[2] - sx[1]) * (p.dy - sy[2])) / d;
-      final b = ((sy[2] - sy[0]) * (p.dx - sx[2]) + (sx[0] - sx[2]) * (p.dy - sy[2])) / d;
+      final a = ((sy[1] - sy[2]) * (p.dx - sx[2]) +
+              (sx[2] - sx[1]) * (p.dy - sy[2])) /
+          d;
+      final b = ((sy[2] - sy[0]) * (p.dx - sx[2]) +
+              (sx[0] - sx[2]) * (p.dy - sy[2])) /
+          d;
       final w = 1 - a - b;
       if (a < 0 || b < 0 || w < 0) continue;
       final depth = a * sz[0] + b * sz[1] + w * sz[2];
@@ -504,15 +655,24 @@ class _GearViewerState extends State<GearViewer> {
         best = i;
       }
     }
-    if (best >= 0) widget.onTriangleTap?.call(best - _plateTris);
+    if (best >= 0)
+      widget.onTriangleTap
+          ?.call(_origin != null ? _origin![best] : best - _plateTris);
   }
 
-  void _reset() => setState(() {
-        _yaw = widget.yaw;
-        _pitch = widget.pitch;
-        _zoom = 1;
-        _pan = Offset.zero;
-      });
+  void _reset() {
+    if (widget.animate) {
+      _flyTo();
+      return;
+    }
+    setState(() {
+      _yaw = widget.yaw;
+      _pitch = widget.pitch;
+      _zoom = widget.zoom;
+      _setFocus(widget.focus);
+      _pan = Offset.zero;
+    });
+  }
 
   void _fullscreen() {
     Navigator.of(context).push(MaterialPageRoute<void>(
@@ -528,6 +688,8 @@ class _GearViewerState extends State<GearViewer> {
                   plate: widget.plate,
                   expand: true,
                   fullscreenButton: false,
+                  smooth: widget.smooth,
+                  highlight: widget.highlight,
                   yaw: _yaw,
                   pitch: _pitch),
             ),
@@ -560,8 +722,13 @@ class _GearViewerState extends State<GearViewer> {
   Widget build(BuildContext context) {
     final view = GestureDetector(
       onDoubleTap: _reset,
-      onTapUp: widget.onTriangleTap == null ? null : (d) => _pick(d.localPosition),
-      onScaleStart: (_) => _startZoom = _zoom,
+      onTapUp:
+          widget.onTriangleTap == null ? null : (d) => _pick(d.localPosition),
+      onScaleStart: (_) {
+        _move.stop();
+        _overlayAlpha = 1;
+        _startZoom = _zoom;
+      },
       onScaleUpdate: (d) => setState(() {
         if (d.pointerCount >= 2) {
           _zoom = (_startZoom * d.scale).clamp(0.3, 14.0);
@@ -575,8 +742,25 @@ class _GearViewerState extends State<GearViewer> {
         }
       }),
       child: CustomPaint(
-        painter: _ViewerPainter(_scene!, _normals, _centres, _radius, _cx, _cy,
-            _cz, _yaw, _pitch, _zoom, _pan, _plateTris, widget.color, widget.highlight),
+        painter: _ViewerPainter(
+            _scene!,
+            _normals,
+            _centres,
+            _radius,
+            _fx,
+            _fy,
+            _fz,
+            _yaw,
+            _pitch,
+            _zoom,
+            _pan,
+            _plateTris,
+            widget.color,
+            widget.highlight,
+            _vnormals,
+            _origin,
+            widget.overlay,
+            _overlayAlpha),
         child: const SizedBox.expand(),
       ),
     );
@@ -609,7 +793,18 @@ class _GearViewerState extends State<GearViewer> {
 class _ViewerPainter extends CustomPainter {
   _ViewerPainter(this.mesh, this.normals, this.centres, this.radius, this.cx,
       this.cy, this.cz, this.yaw, this.pitch, this.zoom, this.pan,
-      [this.plateTris = 0, this.partColor = const Color(0xFF96AABE), this.highlight]);
+      [this.plateTris = 0,
+      this.partColor = const Color(0xFF96AABE),
+      this.highlight,
+      this.vnormals,
+      this.origin,
+      this.overlay,
+      this.overlayAlpha = 1]);
+
+  /// 0 (hidden) to 1: the overlay fades in at the end of a camera move.
+  final double overlayAlpha;
+
+  final ViewerOverlay? overlay;
 
   final GearMesh mesh;
   final Float32List normals, centres;
@@ -618,6 +813,10 @@ class _ViewerPainter extends CustomPainter {
   final int plateTris;
   final Color partColor;
   final Set<int>? highlight;
+
+  /// Smooth mode: a normal per corner (9 per triangle) and the original triangle of each one; otherwise null (flat shading).
+  final Float32List? vnormals;
+  final Int32List? origin;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -644,7 +843,8 @@ class _ViewerPainter extends CustomPainter {
       final (nx, ny, nz) = rot(normals[i * 3].toDouble(),
           normals[i * 3 + 1].toDouble(), normals[i * 3 + 2].toDouble());
       if (nz <= 0) continue; // faces turned away
-      if (i < plateTris && cp < 0) continue; // seen from below, the plate would hide the part
+      if (i < plateTris && cp < 0)
+        continue; // seen from below, the plate would hide the part
       final (_, _, dz) = rot(centres[i * 3].toDouble(),
           centres[i * 3 + 1].toDouble(), centres[i * 3 + 2].toDouble());
       // the plate is one big flat piece under the part: drawn first, not sorted with the small triangles
@@ -657,29 +857,54 @@ class _ViewerPainter extends CustomPainter {
     final pos = Float32List(order.length * 6);
     final col = Int32List(order.length * 3);
     final v = mesh.tris;
+    int shaded(Color base, double s) => Color.fromARGB(
+            255,
+            ((base.r * 255) * s + 26).round().clamp(0, 255),
+            ((base.g * 255) * s + 26).round().clamp(0, 255),
+            ((base.b * 255) * s + 26).round().clamp(0, 255))
+        .toARGB32();
     for (var t = 0; t < order.length; t++) {
       final i = order[t];
-      final s = shade[i];
       final base = i < plateTris
           ? const Color(0xFF3A4048)
-          : (highlight != null && highlight!.contains(i - plateTris) ? const Color(0xFFFF9800) : partColor);
-      final color = Color.fromARGB(
-              255,
-              ((base.r * 255) * s + 26).round().clamp(0, 255),
-              ((base.g * 255) * s + 26).round().clamp(0, 255),
-              ((base.b * 255) * s + 26).round().clamp(0, 255))
-          .toARGB32();
+          : (highlight != null &&
+                  highlight!
+                      .contains((origin != null ? origin![i] : i - plateTris))
+              ? const Color(0xFFFF9800)
+              : partColor);
+      final flat = shade[i];
       for (var q = 0; q < 3; q++) {
         final k = i * 9 + q * 3;
-        final (x, y, _) =
-            rot(v[k] - cx, v[k + 1] - cy, v[k + 2] - cz);
+        final (x, y, _) = rot(v[k] - cx, v[k + 1] - cy, v[k + 2] - cz);
         pos[t * 6 + q * 2] = (c.dx + x * scale);
         pos[t * 6 + q * 2 + 1] = (c.dy - y * scale);
-        col[t * 3 + q] = color;
+        if (vnormals != null) {
+          final (nx, ny, nz) = rot(vnormals![k].toDouble(),
+              vnormals![k + 1].toDouble(), vnormals![k + 2].toDouble());
+          col[t * 3 + q] = shaded(
+              base,
+              0.28 +
+                  0.72 *
+                      math.max(
+                          0, nx * light.$1 + ny * light.$2 + nz * light.$3));
+        } else {
+          col[t * 3 + q] = shaded(base, flat);
+        }
       }
     }
     final vertices = ui.Vertices.raw(ui.VertexMode.triangles, pos, colors: col);
     canvas.drawVertices(vertices, BlendMode.srcOver, Paint());
+    if (overlay != null && overlayAlpha > 0) {
+      if (overlayAlpha < 1) {
+        canvas.saveLayer(Offset.zero & size,
+            Paint()..color = Color.fromRGBO(0, 0, 0, overlayAlpha));
+      }
+      overlay!(canvas, size, (x, y, z) {
+        final (sx, sy, _) = rot(x - cx, y - cy, z - cz);
+        return Offset(c.dx + sx * scale, c.dy - sy * scale);
+      });
+      if (overlayAlpha < 1) canvas.restore();
+    }
   }
 
   @override
@@ -687,11 +912,25 @@ class _ViewerPainter extends CustomPainter {
 }
 
 /// A picture (PNG) of a 3D part seen from the front and above, to show in a list. Null if there is nothing to draw.
-Future<Uint8List?> renderMeshPng(GearMesh mesh, {int size = 256, Color color = const Color(0xFF2F8CFF)}) async {
+Future<Uint8List?> renderMeshPng(GearMesh source,
+    {int size = 256,
+    Color color = const Color(0xFF2F8CFF),
+    bool smooth = false,
+    double yaw = 0.6,
+    double pitch = 0.9,
+    ViewerOverlay? overlay}) async {
+  if (source.count == 0) return null;
+  var mesh = source;
+  Float32List? vn;
+  if (smooth) {
+    final sm = smoothMesh(source.tris);
+    mesh = GearMesh(sm.tris);
+    vn = sm.normals;
+  }
   final n = mesh.count;
-  if (n == 0) return null;
   final v = mesh.tris;
-  var lo = [double.infinity, double.infinity, double.infinity], hi = [-double.infinity, -double.infinity, -double.infinity];
+  var lo = [double.infinity, double.infinity, double.infinity],
+      hi = [-double.infinity, -double.infinity, -double.infinity];
   for (var i = 0; i < n * 3; i++) {
     for (var q = 0; q < 3; q++) {
       final x = v[i * 3 + q].toDouble();
@@ -704,8 +943,12 @@ Future<Uint8List?> renderMeshPng(GearMesh mesh, {int size = 256, Color color = c
   var maxR = 1.0;
   for (var i = 0; i < n; i++) {
     final k = i * 9;
-    final ux = v[k + 3] - v[k], uy = v[k + 4] - v[k + 1], uz = v[k + 5] - v[k + 2];
-    final wx = v[k + 6] - v[k], wy = v[k + 7] - v[k + 1], wz = v[k + 8] - v[k + 2];
+    final ux = v[k + 3] - v[k],
+        uy = v[k + 4] - v[k + 1],
+        uz = v[k + 5] - v[k + 2];
+    final wx = v[k + 6] - v[k],
+        wy = v[k + 7] - v[k + 1],
+        wz = v[k + 8] - v[k + 2];
     var nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
     final l = math.sqrt(nx * nx + ny * ny + nz * nz);
     if (l > 0) {
@@ -717,15 +960,19 @@ Future<Uint8List?> renderMeshPng(GearMesh mesh, {int size = 256, Color color = c
     normals[i * 3 + 1] = ny;
     normals[i * 3 + 2] = nz;
     for (var q = 0; q < 3; q++) {
-      centres[i * 3 + q] = (v[k + q] + v[k + 3 + q] + v[k + 6 + q]) / 3 - mid[q];
-      final dx = v[k + q * 3] - mid[0], dy = v[k + q * 3 + 1] - mid[1], dz = v[k + q * 3 + 2] - mid[2];
+      centres[i * 3 + q] =
+          (v[k + q] + v[k + 3 + q] + v[k + 6 + q]) / 3 - mid[q];
+      final dx = v[k + q * 3] - mid[0],
+          dy = v[k + q * 3 + 1] - mid[1],
+          dz = v[k + q * 3 + 2] - mid[2];
       maxR = math.max(maxR, math.sqrt(dx * dx + dy * dy + dz * dz));
     }
   }
   final rec = ui.PictureRecorder();
   final canvas = Canvas(rec);
   final s = size.toDouble();
-  _ViewerPainter(mesh, normals, centres, maxR, mid[0], mid[1], mid[2], 0.6, 0.9, 1.0, Offset.zero, 0, color)
+  _ViewerPainter(mesh, normals, centres, maxR, mid[0], mid[1], mid[2], yaw,
+          pitch, 1.0, Offset.zero, 0, color, null, vn, null, overlay)
       .paint(canvas, Size(s, s));
   final img = await rec.endRecording().toImage(size, size);
   final bytes = await img.toByteData(format: ui.ImageByteFormat.png);

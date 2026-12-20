@@ -7,6 +7,7 @@ import '../printer/printer_client.dart';
 import 'account_page.dart';
 import 'bearing_finder_page.dart';
 import 'box_page.dart';
+import 'cad_page.dart';
 import 'catalog_page.dart';
 import 'tool_icons.dart';
 import 'connection_chip.dart';
@@ -150,6 +151,14 @@ class HomePage extends StatelessWidget {
                   premium: 'VIP',
                   tag: 'BETA',
                   onTap: () => _open(context, BoxPage(client: client, printer: printer)),
+                ),
+                _Tool(
+                  icon: Icons.architecture,
+                  title: 'CAO par IA',
+                  subtitle: 'Decrivez la piece, recevez un fichier STEP.',
+                  premium: 'VIP',
+                  tag: 'BETA',
+                  onTap: () => _open(context, CadPage(client: client)),
                 ),
                 _Tool(
                   icon: Icons.bookmarks,

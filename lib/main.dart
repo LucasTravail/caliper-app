@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 
 import 'ble/caliper_client.dart';
@@ -6,6 +8,10 @@ import 'ui/home_page.dart';
 import 'ui/linea_brand.dart';
 
 void main() {
+  // on a PC the caliper is reached through the Bluetooth of the PC, relayed by the server (see CaliperClient.bridgeUrl)
+  if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+    CaliperClient.bridgeUrl = const String.fromEnvironment('CALIPER_BRIDGE', defaultValue: 'ws://127.0.0.1:8765/caliper');
+  }
   runApp(const CaliperApp());
 }
 

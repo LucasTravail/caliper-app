@@ -1,0 +1,25 @@
+# docker compose up -d   (fichier .env a cote : voir .env.example)
+services:
+  cad:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    mem_limit: 3g
+    read_only: true
+    tmpfs: [/tmp]
+    volumes: ["./projects:/srv/projects"]
+    environment: ["CAD_LOCAL_OPEN=0"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      - DOMAIN=${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [cad]
+volumes:
+  caddy_data:

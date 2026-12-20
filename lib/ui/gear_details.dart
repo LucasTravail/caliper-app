@@ -19,7 +19,7 @@ Future<void> shareBytes(String fileName, List<int> bytes, String mime,
     ShareParams(
         files: [XFile(file.path, mimeType: mime, name: fileName)],
         subject: fileName,
-        text: text),
+        text: text.isEmpty ? null : text), // share_plus refuses an empty text
   );
 }
 

@@ -111,7 +111,7 @@ void main() {
   testWidgets(
       'home: tools, premium badges, connection chip; the VIP button opens the premium page',
       (tester) async {
-    tester.view.physicalSize = const Size(1080, 3400);
+    tester.view.physicalSize = const Size(1080, 3800);
     tester.view.devicePixelRatio = 2.75;
     addTearDown(tester.view.reset);
     final client = CaliperClient();
@@ -137,7 +137,7 @@ void main() {
     expect(find.text('Ma bibliotheque'), findsOneWidget);
     expect(find.text('Non connecte'),
         findsWidgets); // the chip and the status line
-    expect(find.text('VIP'), findsNWidgets(4));
+    expect(find.text('VIP'), findsNWidgets(5));
     {
       final ex = tester.takeException();
       expect(ex, isNull, reason: '$ex');

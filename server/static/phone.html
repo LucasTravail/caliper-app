@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Linea (ecran telephone)</title>
+<style>
+@font-face{font-family:Orbitron;src:url(/static/phone/Orbitron-SemiBold.ttf);font-weight:600}
+:root{--blue:#2f8cff;--lb:#74b8ff;--bg:#0b0c0f;--c:#1c1f25;--c2:#262a32;--dim:#9aa3af;--gold:linear-gradient(135deg,#f6d77a,#c8962b)}
+*{box-sizing:border-box}
+body{margin:0;background:#050607;min-height:100vh;display:flex;align-items:center;justify-content:center;font:14px Roboto,system-ui,sans-serif;color:#e6e9ee}
+#phone{width:412px;height:892px;max-height:96vh;background:var(--bg);border-radius:34px;border:8px solid #1b1d22;overflow:hidden;position:relative;display:flex;flex-direction:column;box-shadow:0 0 60px #000}
+@media(max-width:480px){body{display:block}#phone{width:100vw;height:100vh;max-height:none;border:0;border-radius:0}}
+.bar{display:flex;align-items:center;gap:8px;padding:10px 14px;min-height:56px}
+.bar h2{margin:0;font-size:20px;font-weight:500;flex:1}
+.back{background:none;border:0;color:#fff;font-size:22px;cursor:pointer}
+.scr{flex:1;overflow:auto;padding:0 16px 20px}
+.logo{display:flex;align-items:center;gap:9px;flex:1;cursor:pointer}
+.logo b{font-size:17px;letter-spacing:3px;font-weight:800;color:#f4f7fb}
+.chip{display:flex;align-items:center;gap:6px;border:1px solid #333840;border-radius:16px;padding:5px 10px;cursor:pointer;font-size:13px;background:none;color:inherit}
+.dot{width:9px;height:9px;border-radius:50%}
+.vip{background:var(--gold);color:#3a2a00;border:0;border-radius:14px;padding:5px 10px;font-weight:700;font-size:12px;cursor:pointer}
+.live{border-radius:22px;padding:16px;margin:6px 0 14px;background:linear-gradient(135deg,rgba(47,140,255,.22),#12171a);border:1px solid rgba(47,140,255,.35)}
+.live .st{color:var(--dim);font-size:13px}
+.val{font:600 68px Orbitron,monospace;text-align:center;margin:8px 0 0}
+.val.off{opacity:.35}.unit{text-align:center;color:var(--dim);margin-bottom:10px}
+.btns{display:flex;gap:8px;justify-content:center}
+.btns button,.fbtn{background:var(--c2);border:0;color:#fff;border-radius:20px;padding:9px 16px;cursor:pointer;font:inherit}
+.fbtn{background:var(--blue)}
+.ban{height:96px;border-radius:22px;position:relative;overflow:hidden;box-shadow:0 0 18px rgba(47,140,255,.45);border:1.2px solid rgba(116,184,255,.6);cursor:pointer;margin-bottom:16px;background:url(/static/phone/linea150.jpg) center 55%/cover}
+.ban:before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,.78),rgba(0,0,0,.15))}
+.ban div{position:absolute;left:18px;top:50%;transform:translateY(-50%)}.ban b{font-size:20px;font-weight:800;display:block}
+.ban i{position:absolute;right:18px;top:28px;width:40px;height:40px;border-radius:50%;background:var(--blue);text-align:center;line-height:40px;font-style:normal;font-size:20px}
+h3{font-size:18px;margin:14px 0 8px}
+.tool{display:flex;align-items:center;gap:14px;background:var(--c);border-radius:20px;padding:14px;margin-bottom:10px;cursor:pointer;border:1px solid #2c3038}
+.tool.gl{border-color:#c8962b}
+.ic{width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,rgba(47,140,255,.9),rgba(47,140,255,.55));display:flex;align-items:center;justify-content:center;font-size:26px;flex:none}
+.tool .t{flex:1}.tool .t b{font-size:16px;font-weight:500}.tool .t small{display:block;color:var(--dim);margin-top:2px}
+.badge{background:var(--gold);color:#3a2a00;border-radius:8px;font-size:10px;font-weight:800;padding:1px 6px;margin-left:6px}
+.beta{background:#2f8cff33;color:var(--lb);border-radius:8px;font-size:10px;font-weight:700;padding:1px 6px;margin-left:4px}
+.sub{padding:0 4px 6px;display:none}.sub.open{display:block}
+.sub div{display:flex;gap:12px;align-items:center;padding:8px 4px;cursor:pointer}
+.sub .ic2{width:40px;height:40px;border-radius:12px;background:rgba(47,140,255,.25);display:flex;align-items:center;justify-content:center}
+.prod{height:210px;border-radius:22px;margin-bottom:14px;background:radial-gradient(circle at 70% 30%,#12408a,#050a18);position:relative;overflow:hidden;border:1px solid #1d3b6e}
+.prod img{position:absolute;right:-10px;bottom:0;height:85%;object-fit:contain;max-width:70%}
+.prod div{position:absolute;left:16px;top:14px}.prod b{font-size:20px;display:block}.prod small{color:var(--lb)}
+#cao{flex:1;border:0;width:100%}
+.card{background:var(--c);border-radius:18px;padding:14px;margin-bottom:10px}
+.soon{padding:40px 10px;text-align:center;color:var(--dim)}
+</style></head><body>
+<div id="phone"></div>
+<script>
+const $=s=>document.querySelector(s), P=$('#phone');
+const tok=new URLSearchParams(location.hash.slice(1)).get('token')||'';
+// ---- caliper link (hub on this server) ----
+const L={state:'idle',error:null,info:null,cands:[],m:null};
+let ws;const subs=new Set();const notify=()=>subs.forEach(f=>f());
+function link(){
+  ws=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host+'/caliper'+(tok?'?token='+tok:''));
+  ws.onmessage=e=>{const m=JSON.parse(e.data);
+    if(m.t=='state'){L.state=m.state;L.error=m.error;L.info=m.info;L.cands=m.candidates||[]}
+    else if(m.t=='measure'){const b=m.hex.match(/../g).map(h=>parseInt(h,16));if(b.length>=8){const v=new DataView(new Uint8Array(b).buffer);L.m={mm100:v.getInt32(0,true),inch:!!(b[4]&1),bat:b[5]}}}
+    notify()};
+  ws.onclose=()=>{L.state='idle';L.error='Hub injoignable';notify();setTimeout(link,3000)};
+}
+link();
+const send=o=>ws&&ws.readyState==1&&ws.send(JSON.stringify(o));
+const cmd=n=>send({t:'write',hex:n.toString(16).padStart(2,'0')});
+const SC={connected:'#4caf50',scanning:'#ffb74d',connecting:'#ffb74d',choosing:'#ffb74d',idle:'#e57373'};
+const stText=()=>({connected:'Connecte',scanning:'Recherche du Caliper...',connecting:'Connexion...',choosing:'Plusieurs Caliper trouves : choisissez',idle:L.error||'Non connecte'})[L.state];
+const chipLabel=()=>({connected:L.info&&L.info.name||'Caliper',scanning:'Recherche...',connecting:'Connexion...',choosing:'Choisir',idle:'Non connecte'})[L.state];
+const MARK='<svg width="32" height="22" viewBox="0 0 5.7 4"><path d="M0 0H5.7L4.8 .8H.9Z" fill="#2f8cff"/><path d="M.9 1.6H4.9L4.1 2.4H.1Z" fill="#74b8ff"/><path d="M0 3.2H5.7L4.8 4H.9Z" fill="#2f8cff"/></svg>';
+const chip=()=>`<button class="chip" id="chip"><span class="dot" style="background:${SC[L.state]}"></span>${chipLabel()}</button>`;
+// ---- screens ----
+const nav=[];let cur='home',curArg=null;
+function go(s,a){nav.push([cur,curArg]);cur=s;curArg=a;render()}
+function back(){const p=nav.pop();if(p){cur=p[0];curArg=p[1];render()}}
+function topbar(title){return `<div class="bar"><button class="back" id="bk">←</button><h2>${title}</h2>${chip()}</div>`}
+function wireChip(){const c=$('#chip');if(c)c.onclick=()=>{if(L.state=='idle')send({t:'connect'});else if(L.state=='connected')send({t:'disconnect'})}}
+const tools=[['⚙️','Pignons','Dents, module, alesage',0,'soon'],['▭','Plaques','Photo vers DXF, mesure guidee',1,'soon'],['🧊','Modelisation 3D','Photo, voix, pieces imprimables',1,'soon',1],['🏗️','CAO par IA','Chat + vue 3D, STEP / STL',1,'cao',1],['📚','Ma bibliotheque','Pieces enregistrees',0,'lib']];
+const finds=[['⚪','Roulements','Alesage, diametre, largeur'],['〰️','Ressorts','Fil, diametre, longueur'],['⭕','Joints','Section, diametre'],['➰','Courroies','Pas, largeur, longueur']];
+function home(){
+  const on=L.state=='connected'&&L.m;
+  const v=on?(L.m.inch?(L.m.mm100/2540).toFixed(3):(L.m.mm100/100).toFixed(2)):'0.00';
+  P.innerHTML=`<div class="bar"><div class="logo" id="lg">${MARK}<b>LINEA</b></div><button class="vip" id="vp">VIP</button>${chip()}</div>
+  <div class="scr"><div class="live"><div class="st">${stText()}</div><div class="val ${on?'':'off'}" id="v">${v}</div><div class="unit" id="u">${on&&L.m.inch?'in':'mm'}</div>
+  <div class="btns"><button id="z">Zero</button><button id="un">mm / in</button><button id="bp">Bip</button></div>
+  ${L.state=='idle'?'<div class="btns" style="margin-top:10px"><button class="fbtn" id="cn">Connecter le Caliper</button></div>':''}
+  ${L.state=='choosing'?'<div style="margin-top:10px">'+L.cands.map(c=>`<div class="card cand" data-id="${c.id}">${c.name} · ${c.rssi} dBm</div>`).join('')+'</div>':''}</div>
+  <div class="ban" id="pr"><div><b>Nos produits</b><span style="font-size:13px;opacity:.85">Toute la gamme Linea</span></div><i>→</i></div>
+  <h3>Outils</h3>
+  <div class="tool" id="fp"><div class="ic">🔍</div><div class="t"><b>Trouver une piece</b><small>Roulements, ressorts, joints, courroies</small></div><span id="fpa">›</span></div>
+  <div class="sub" id="fps">${finds.map(f=>`<div data-s="soon"><span class="ic2">${f[0]}</span><span><b style="font-weight:500">${f[1]}</b><br><small style="color:var(--dim)">${f[2]}</small></span></div>`).join('')}</div>
+  ${tools.map(t=>`<div class="tool ${t[3]?"gl":""}" data-s="${t[4]}"><div class="ic">${t[0]}</div><div class="t"><b>${t[1]}</b>${t[3]?'<span class="badge">VIP</span>':''}${t[5]?'<span class="beta">BETA</span>':''}<small>${t[2]}</small></div>›</div>`).join('')}</div>`;
+  $('#z').onclick=()=>cmd(1);$('#un').onclick=()=>cmd(2);$('#bp').onclick=()=>cmd(3);
+  const cn=$('#cn');if(cn)cn.onclick=()=>send({t:'connect'});
+  document.querySelectorAll('.cand').forEach(e=>e.onclick=()=>send({t:'connectTo',id:e.dataset.id}));
+  $('#pr').onclick=()=>go('prod');$('#vp').onclick=()=>go('vip');$('#lg').onclick=()=>go('soon','Mon compte');
+  $('#fp').onclick=()=>{$('#fps').classList.toggle('open');$('#fpa').textContent=$('#fps').classList.contains('open')?'⌄':'›'};
+  document.querySelectorAll('[data-s]').forEach(e=>e.onclick=()=>go(e.dataset.s,e.dataset.s=="cao"?null:e.querySelector('b')&&e.querySelector('b').textContent));
+}
+const PR=[['Linea Measure 150','Pied a coulisse','linea150','150 mm'],['Linea Measure 200','Pied a coulisse','linea200','200 mm'],['Linea T5','Ruban','t5','Bientot'],['Linea D10','Comparateur','d10','Bientot'],['Linea M25','Micrometre','m25','Bientot'],['Linea A360','Inclinometre','a360','Bientot'],['Linea H300','Trusquin','h300','Bientot']];
+function sub(title,body,cls){P.innerHTML=topbar(title)+`<div class="scr">${body}</div>`;$('#bk').onclick=back;wireChip()}
+function render(){
+  if(cur=='home')home();
+  else if(cur=='prod')sub('Nos produits',PR.map(p=>`<div class="prod"><div><b>${p[0]}</b><small>${p[1]} · ${p[3]}</small></div><img src="/static/phone/${p[2]}.jpg"></div>`).join(''));
+  else if(cur=='vip')sub('Linea VIP','<div class="card"><b>Outils VIP</b><p style="color:var(--dim)">Plaques, modelisation 3D, CAO par IA.</p></div>');
+  else if(cur=='lib'){sub('Ma bibliotheque','<div class="soon">Chargement...</div>');
+    fetch('/projects'+(tok?'?token='+tok:'')).then(r=>r.json()).then(a=>{const l=a.projects||a;$('.scr').innerHTML=l.length?l.map(p=>`<div class="tool" data-id="${p.id}"><div class="ic">🏗️</div><div class="t"><b>${p.name||p.id}</b><small>CAO par IA</small></div>›</div>`).join(''):'<div class="soon">Aucune piece</div>';
+      document.querySelectorAll('[data-id]').forEach(e=>e.onclick=()=>go('cao',e.dataset.id))}).catch(()=>{})}
+  else if(cur=='cao'){P.innerHTML=topbar("CAO par IA")+`<iframe id="cao" src="/?embed=1${curArg?'#p='+curArg:''}"></iframe>`;$('#bk').onclick=back;wireChip()}
+  else sub(curArg||'Bientot',`<div class="soon">Cet ecran n'est pas encore repris dans la version web.</div>`);
+}
+subs.add(()=>{if(cur=='home')home();else if(cur!='cao'){const c=$('#chip');if(c){c.outerHTML=chip();wireChip()}}else wireChip()});
+render();
+</script></body></html>

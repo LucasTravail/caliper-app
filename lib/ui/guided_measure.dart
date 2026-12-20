@@ -12,12 +12,19 @@ class GuidedItem {
       {required this.letter,
       required this.title,
       required this.how,
-      required this.diagram});
+      required this.diagram,
+      this.input});
 
   final String letter;
   final String title;
   final String how;
   final Widget Function(BuildContext context) diagram;
+
+  /// A question that is not measured (a choice, a number, text): the widget that answers it, shown in place of the Caliper. Its
+  /// value stays with the caller; the flow gives null for it.
+  final Widget Function(BuildContext context)? input;
+
+  bool get isMeasure => input == null;
 }
 
 /// Guided measurement with the Caliper: first the zero (always), then each [items] entry in turn.
@@ -65,13 +72,21 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
     super.initState();
     _sub = _client.captures.listen(_onEvent);
     _client.addListener(_watchZero);
-    _i = _client.isLive ? -1 : 0;
-    _request(zeroFirst: true);
+    _client.addListener(_watchLink);
+    _wasLive = _client.isLive;
+    if (_n > 0 && widget.items[0].isMeasure) {
+      _zeroed = _client.isLive;
+      _i = _client.isLive ? -1 : 0;
+      _request(zeroFirst: true);
+    } else {
+      _i = 0;
+    }
   }
 
   @override
   void dispose() {
     _client.removeListener(_watchZero);
+    _client.removeListener(_watchLink);
     _sub?.cancel();
     _client.cancelRequest();
     _manual.dispose();
@@ -98,7 +113,7 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
       case CaptureKind.zeroDone:
         if (_i == -1) _show(_zeroFor);
       case CaptureKind.captured:
-        if (_i < 0) return;
+        if (_i < 0 || !widget.items[_i].isMeasure) return;
         if (e.label.isNotEmpty && e.label != widget.items[_i].letter)
           return; // late answer of another step
         _values[_i] = e.mm;
@@ -120,6 +135,21 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
     }
   }
 
+  bool _wasLive = false;
+
+  /// The caliper connected (or came back after being switched off): its zero is not sure any more.
+  /// On a measure (or the zero step), the zero is asked again right away; on a question, before the next measure.
+  void _watchLink() {
+    final live = _client.isLive;
+    if (live == _wasLive || !mounted) return;
+    _wasLive = live;
+    _zeroed = false;
+    if (!live) return;
+    final atMeasure =
+        _i == -1 || (_i >= 0 && _i < _n && widget.items[_i].isMeasure);
+    if (atMeasure) _goTo(_i == -1 ? _zeroFor : _i);
+  }
+
   void _show(int i) {
     setState(() {
       _i = i;
@@ -130,8 +160,27 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
     });
   }
 
-  /// Next measure (the caliper is zeroed once, at the start, or when the user asks for it).
+  /// The caliper was zeroed in this flow (it is zeroed once, before the first measure, or when the user asks for it).
+  bool _zeroed = false;
+
+  /// Next step. A question: the caliper waits for nothing. A measure: the zero first if it was not done yet.
   void _goTo(int i) {
+    if (!widget.items[i].isMeasure) {
+      _show(i);
+      _client.cancelRequest();
+      return;
+    }
+    if (!_zeroed && _client.isLive) {
+      _zeroed = true;
+      setState(() {
+        _zeroFor = i;
+        _i = -1;
+        _cancelled = false;
+        _sawMove = false;
+      });
+      _request(zeroFirst: true);
+      return;
+    }
     _show(i);
     _request(zeroFirst: false);
   }
@@ -156,9 +205,10 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
       listenable: _client,
       builder: (context, _) {
         final live = _client.isLive ? _client.last : null;
-        return _i == -1
-            ? _zeroStep(context, live)
-            : _measureStep(context, live);
+        if (_i == -1) return _zeroStep(context, live);
+        return widget.items[_i].isMeasure
+            ? _measureStep(context, live)
+            : _questionStep(context);
       },
     );
   }
@@ -169,7 +219,10 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text(_zeroFor == 0 ? 'Avant de commencer' : 'Mesure ${_zeroFor + 1} sur $_n',
+        Text(
+            _zeroFor == 0
+                ? 'Avant de commencer'
+                : 'Mesure ${_zeroFor + 1} sur $_n',
             style: Theme.of(context).textTheme.labelLarge),
         Text('Remise a zero du Caliper',
             style: Theme.of(context).textTheme.titleLarge),
@@ -224,16 +277,42 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
     );
   }
 
+  Widget _stepTitle(BuildContext context, GuidedItem item) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${item.isMeasure ? 'Mesure' : 'Question'} ${_i + 1} sur $_n',
+              style: Theme.of(context).textTheme.labelLarge),
+          Text('${item.letter}  -  ${item.title}',
+              style: Theme.of(context).textTheme.titleLarge),
+        ],
+      );
+
+  Widget _questionStep(BuildContext context) {
+    final item = widget.items[_i];
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        _stepTitle(context, item),
+        const SizedBox(height: 16),
+        item.input!(context),
+        const SizedBox(height: 16),
+        FilledButton(
+          onPressed: _next,
+          child: Text(_i == _n - 1 ? 'Terminer' : 'Suivant'),
+        ),
+        if (_i > 0)
+          TextButton(onPressed: _previous, child: const Text('Precedent')),
+      ],
+    );
+  }
+
   Widget _measureStep(BuildContext context, Measurement? live) {
     final item = widget.items[_i];
     final guided = _client.guided;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text('Mesure ${_i + 1} sur $_n',
-            style: Theme.of(context).textTheme.labelLarge),
-        Text('${item.letter}  -  ${item.title}',
-            style: Theme.of(context).textTheme.titleLarge),
+        _stepTitle(context, item),
         const SizedBox(height: 8),
         item.diagram(context),
         const SizedBox(height: 8),
@@ -322,8 +401,7 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
           child: Text(_i == _n - 1 ? 'Terminer' : 'Suivant'),
         ),
         if (_i > 0)
-          TextButton(
-              onPressed: _previous, child: const Text('Mesure precedente')),
+          TextButton(onPressed: _previous, child: const Text('Precedent')),
         TextButton.icon(
           onPressed: () {
             setState(() {

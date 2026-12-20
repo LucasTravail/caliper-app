@@ -33,3 +33,14 @@ DerivedData/
 .env
 secrets.json
 .setup_backup/
+
+# Serveur CAO : secrets
+server/.env
+server/__pycache__/
+
+# Config privee de cette machine (jeton du serveur CAO)
+private/
+server/.venv/
+server.log
+server/projects/
+tool/phone.png

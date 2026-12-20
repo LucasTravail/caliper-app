@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show WebSocket;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -27,16 +28,27 @@ class CaliperInfo {
 
 /// A caliper found by the scan (several can be around: the user picks one).
 class CaliperCandidate {
-  const CaliperCandidate(this.device, this.name, this.rssi);
+  const CaliperCandidate(this.device, this.name, this.rssi, [String? id])
+      : _id = id;
 
-  final BluetoothDevice device;
+  /// The Bluetooth device (null when the scan was done by the PC bridge, see [CaliperClient.bridgeUrl]).
+  final BluetoothDevice? device;
   final String name;
   final int rssi;
+  final String? _id;
+
+  String get id => _id ?? device?.remoteId.str ?? name;
 }
 
 /// Connection to the Caliper over Bluetooth LE, plus a demo mode so the UI can be
 /// developed without the hardware. Listen to it (it is a [ChangeNotifier]).
 class CaliperClient extends ChangeNotifier {
+  /// On a PC (the Windows build of the app) there is no Bluetooth plugin: the caliper is reached through the Bluetooth of the PC, via the
+  /// hub of the server (`server/caliper_hub.py`, WebSocket). Set at start-up by `main`; null = use the phone's Bluetooth.
+  static String? bridgeUrl;
+  WebSocket? _ws;
+  bool _bridgeGuided = false;
+
   LinkState state = LinkState.idle;
   Measurement? last;
   String? error;
@@ -76,7 +88,7 @@ class CaliperClient extends ChangeNotifier {
   /// True when the caliper can capture with its own main button (Capture characteristic present, or demo mode).
   bool get guided =>
       state == LinkState.demo ||
-      (state == LinkState.connected && _capture != null);
+      (state == LinkState.connected && (_capture != null || _bridgeGuided));
 
   /// True when the caliper's firmware can receive a new firmware over Bluetooth (the two update characteristics exist).
   bool get canUpdateFirmware =>
@@ -109,6 +121,7 @@ class CaliperClient extends ChangeNotifier {
   Future<void> connect() async {
     _stopDemo();
     await _cleanup();
+    if (bridgeUrl != null) return _bridgeConnect();
     try {
       if (!await FlutterBluePlus.isSupported) {
         _set(LinkState.idle, err: 'Bluetooth non disponible sur cet appareil');
@@ -145,7 +158,7 @@ class CaliperClient extends ChangeNotifier {
       }
       if (found.length == 1) {
         await _connectDevice(
-            found.values.first.device, found.values.first.name);
+            found.values.first.device!, found.values.first.name);
         return;
       }
       candidates = found.values.toList()
@@ -159,8 +172,12 @@ class CaliperClient extends ChangeNotifier {
 
   /// Connects to the caliper picked in the list of [candidates].
   Future<void> connectTo(CaliperCandidate c) async {
+    if (_ws != null) {
+      _bridgeSend({'t': 'connectTo', 'id': c.id});
+      return;
+    }
     try {
-      await _connectDevice(c.device, c.name);
+      await _connectDevice(c.device!, c.name);
     } catch (e) {
       await _cleanup();
       _set(LinkState.idle, err: 'Erreur Bluetooth : $e');
@@ -255,7 +272,101 @@ class CaliperClient extends ChangeNotifier {
     _set(LinkState.idle);
   }
 
+  // ---- the caliper through the PC bridge ----
+
+  void _bridgeSend(Map<String, dynamic> m) {
+    try {
+      _ws?.add(jsonEncode(m));
+    } catch (_) {}
+  }
+
+  Future<void> _bridgeConnect() async {
+    _set(LinkState.scanning);
+    try {
+      final ws = await WebSocket.connect(bridgeUrl!)
+          .timeout(const Duration(seconds: 5));
+      _ws = ws;
+      ws.listen(_bridgeMessage, onDone: () {
+        if (identical(_ws, ws)) {
+          _ws = null;
+          _bridgeGuided = false;
+          info = null;
+          _set(LinkState.idle, err: 'Liaison avec le serveur du PC perdue');
+        }
+      }, onError: (_) {});
+      _bridgeSend({'t': 'connect'});
+    } catch (_) {
+      _ws = null;
+      _set(LinkState.idle,
+          err: 'Serveur du PC injoignable : lancez server\\start.ps1');
+    }
+  }
+
+  void _bridgeMessage(dynamic raw) {
+    if (raw is! String) return;
+    final Map<String, dynamic> m;
+    try {
+      m = jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return;
+    }
+    switch (m['t']) {
+      case 'state':
+        const states = {
+          'scanning': LinkState.scanning,
+          'choosing': LinkState.choosing,
+          'connecting': LinkState.connecting,
+          'connected': LinkState.connected,
+        };
+        final next = states[m['state']] ?? LinkState.idle;
+        _bridgeGuided = m['guided'] == true;
+        final i = m['info'];
+        info = i is Map
+            ? CaliperInfo(
+                name: (i['name'] ?? 'Caliper').toString(),
+                manufacturer: i['manufacturer'] as String?,
+                model: i['model'] as String?,
+                firmware: i['firmware'] as String?,
+                hardware: i['hardware'] as String?)
+            : null;
+        candidates = [
+          for (final c in (m['candidates'] as List? ?? const []))
+            if (c is Map)
+              CaliperCandidate(null, (c['name'] ?? 'Caliper').toString(),
+                  (c['rssi'] as num?)?.toInt() ?? 0, c['id'].toString())
+        ];
+        if (next == LinkState.idle) last = null;
+        _set(next, err: m['error'] as String?);
+      case 'measure':
+        final mm = Measurement.tryParse(_hex(m['hex']));
+        if (mm != null) {
+          last = mm;
+          notifyListeners();
+        }
+      case 'capture':
+        final e = CaptureEvent.tryParse(_hex(m['hex']));
+        if (e != null) _events.add(e);
+    }
+  }
+
+  static List<int> _hex(Object? h) {
+    final s = (h ?? '').toString();
+    return [
+      for (var i = 0; i + 1 < s.length; i += 2)
+        int.tryParse(s.substring(i, i + 2), radix: 16) ?? 0
+    ];
+  }
+
   Future<void> _cleanup() async {
+    final ws = _ws;
+    _ws = null;
+    _bridgeGuided = false;
+    if (ws != null) {
+      try {
+        ws.add(jsonEncode({'t': 'disconnect'}));
+        await ws.close();
+      } catch (_) {}
+    }
     await _valueSub?.cancel();
     await _captureSub?.cancel();
     await _connSub?.cancel();
@@ -278,6 +389,10 @@ class CaliperClient extends ChangeNotifier {
 
   // ---- commands ----
   Future<void> _send(int opcode) async {
+    if (_ws != null) {
+      _bridgeSend({'t': 'write', 'hex': opcode.toRadixString(16).padLeft(2, '0')});
+      return;
+    }
     final c = _cmd;
     if (c == null) return;
     try {
@@ -343,6 +458,13 @@ class CaliperClient extends ChangeNotifier {
   }
 
   Future<void> _write(List<int> bytes) async {
+    if (_ws != null) {
+      _bridgeSend({
+        't': 'write',
+        'hex': [for (final b in bytes) b.toRadixString(16).padLeft(2, '0')].join()
+      });
+      return;
+    }
     final c = _cmd;
     if (c == null) return;
     try {

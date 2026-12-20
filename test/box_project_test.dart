@@ -204,8 +204,10 @@ void main() {
     await _open(tester, BoxPage(client: client, network: _fake(() => _reply())));
     expect(find.text('Mes projets'), findsNothing);
     await _open(tester, LibraryPage(client: client));
-    expect(find.text('Boites (1)'), findsOneWidget);
+    expect(find.text('3D (1)'), findsOneWidget);
     expect(find.text(name), findsOneWidget);
+    expect(find.textContaining('IA : '), saved.single.spent > 0 ? findsOneWidget : findsNothing); // what the AI cost
+    expect(find.textContaining('appui long'), findsNothing);
     await tester.tap(find.text(name));
     await tester.pumpAndSettle();
     expect(find.text('Je vois 5 prises RJ45 sur le bord gauche.'), findsOneWidget);  });
@@ -328,6 +330,12 @@ void figureAndResetTests() {
     expect(find.textContaining('Petits becs'), findsOneWidget);
     expect(FigureDiagram.drawingOf(const MeasureFigure('diameter', 'hole', 'inner')), 'hole');
     expect(FigureDiagram.drawingOf(const MeasureFigure('height', 'connector', 'outer')), 'side');
+    expect(FigureDiagram.drawingOf(const MeasureFigure('diameter', 'screw', 'outer')), 'rod');
+    expect(FigureDiagram.drawingOf(MeasureFigure.tryParse('distance holesfar inner motor')), 'holesfar');
+    expect(MeasureFigure.tryParse('distance holesfar inner motor')!.ctx, 'motor');
+    expect(FigureDiagram.drawingOf(MeasureFigure.tryParse('distance holesgap outer')), 'holesgap');
+    expect(FigureDiagram.drawingOf(const MeasureFigure('length', 'screw', 'outer')), 'rodlen');
+    expect(FigureDiagram.drawingOf(const MeasureFigure('thickness', 'board', 'outer')), 'slab');
     expect(FigureDiagram.drawingOf(null), 'generic');
   });
 
