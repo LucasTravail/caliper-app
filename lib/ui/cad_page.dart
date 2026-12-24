@@ -7,12 +7,14 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 
+import '../ai/cad_background.dart';
 import '../ai/cad_client.dart';
 import '../ble/caliper_client.dart';
 import '../ai/plate_vision.dart' show PlateVisionException;
 import '../models/box_project.dart';
 import '../models/cad_files.dart';
 import '../models/face_pick.dart';
+import '../models/mesh_measure.dart';
 import '../models/gear.dart' show GearMesh;
 import 'connection_chip.dart';
 import 'dictation.dart';
@@ -53,7 +55,15 @@ class CadPage extends StatefulWidget {
   State<CadPage> createState() => _CadPageState();
 }
 
-class _CadPageState extends State<CadPage> {
+class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
+  /// The app is not on the screen (the user went elsewhere): the end of a build is then announced by a notification.
+  bool _away = false;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _away = state != AppLifecycleState.resumed;
+  }
+
   final _input = TextEditingController();
   final _inputScroll = ScrollController();
   final _scroll = ScrollController();
@@ -70,11 +80,14 @@ class _CadPageState extends State<CadPage> {
   bool _nameAuto = true;
   Uint8List? _stl, _step;
   String? _code;
-  List<double> _bbox = const [];
   GearMesh? _mesh, _thumbOf;
   String? _thumb;
   bool _busy = false, _selecting = false;
   Set<int> _faceTris = {};
+
+  /// "Mesurer": what the user touched (up to two things), and whether a tap takes an edge or a face.
+  bool _measuring = false, _edgeMode = true;
+  final _measured = <MeasureItem>[];
   String? _error;
   List<CadQuestion> _questions = [];
 
@@ -86,6 +99,7 @@ class _CadPageState extends State<CadPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _dictation = Dictation(
       controller: _input,
       scroll: _inputScroll,
@@ -101,6 +115,7 @@ class _CadPageState extends State<CadPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _dictation.dispose();
     _input.dispose();
     _inputScroll.dispose();
@@ -136,7 +151,6 @@ class _CadPageState extends State<CadPage> {
     _stl = stl;
     _step = step;
     _mesh = parseBinaryStl(stl);
-    _bbox = meshBox(_mesh!);
     _clearFaces();
   }
 
@@ -209,8 +223,138 @@ class _CadPageState extends State<CadPage> {
 
   void _clearFaces() {
     _selecting = false;
+    _measuring = false;
+    _measured.clear();
     _faces.clear();
     _faceTris = {};
+  }
+
+  // ---- measuring ----
+
+  void _onMeasureTap(int tri, List<double> point) {
+    final mesh = _mesh;
+    if (mesh == null || !_measuring) return;
+    final face = faceAround(mesh, tri);
+    MeasureItem? item;
+    if (_edgeMode) {
+      item = edgeNear(MeshTopo.of(mesh), face.tris, point);
+    } else {
+      item = MeasureItem.face(
+          area: face.area,
+          planar: face.planar,
+          normal: face.normal,
+          size: face.size,
+          centre: face.centre,
+          triangles: face.tris);
+    }
+    if (item == null) return;
+    setState(() {
+      if (_measured.length >= 2) _measured.removeAt(0);
+      _measured.add(item!);
+      _faceTris = {for (final m in _measured) if (m.isFace) ...m.triangles};
+    });
+  }
+
+  void _measureOverlay(Canvas canvas, Size size,
+      Offset Function(double, double, double) project) {
+    for (var k = 0; k < _measured.length; k++) {
+      final m = _measured[k];
+      if (m.isFace) continue;
+      final path = Path();
+      for (var i = 0; i < m.points.length; i++) {
+        final o = project(m.points[i][0], m.points[i][1], m.points[i][2]);
+        i == 0 ? path.moveTo(o.dx, o.dy) : path.lineTo(o.dx, o.dy);
+      }
+      final color = k == 0 ? const Color(0xFFFFB300) : const Color(0xFF00E5FF);
+      canvas.drawPath(
+          path,
+          Paint()
+            ..color = Colors.black
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 7
+            ..strokeJoin = StrokeJoin.round
+            ..strokeCap = StrokeCap.round);
+      canvas.drawPath(
+          path,
+          Paint()
+            ..color = color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 4
+            ..strokeJoin = StrokeJoin.round
+            ..strokeCap = StrokeCap.round);
+    }
+  }
+
+  Widget _measurePanel(ColorScheme scheme) {
+    final tt = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(children: [
+                  Expanded(
+                    child: SegmentedButton<bool>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(value: true, label: Text('Arete')),
+                        ButtonSegment(value: false, label: Text('Face')),
+                      ],
+                      selected: {_edgeMode},
+                      onSelectionChanged: (v) => setState(() {
+                        _edgeMode = v.first;
+                        _measured.clear();
+                        _faceTris = {};
+                      }),
+                    ),
+                  ),
+                  if (_measured.isNotEmpty)
+                    IconButton(
+                        tooltip: 'Effacer',
+                        icon: const Icon(Icons.layers_clear),
+                        onPressed: () => setState(() {
+                              _measured.clear();
+                              _faceTris = {};
+                            })),
+                ]),
+                const SizedBox(height: 6),
+                if (_measured.isEmpty)
+                  Text(
+                      _edgeMode
+                          ? 'Touchez une arete (le bord d\'une face, d\'un trou, d\'un conge) : sa longueur s\'affiche. Touchez-en une 2e pour l\'ecart.'
+                          : 'Touchez une face (un conge ou un chanfrein est pris en entier) : aire et etendue. Touchez-en une 2e pour l\'ecart.',
+                      style: tt.bodySmall),
+                for (var k = 0; k < _measured.length; k++)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Icon(Icons.circle,
+                          size: 12,
+                          color: k == 0
+                              ? const Color(0xFFFFB300)
+                              : const Color(0xFF00B8D4)),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                            '${_measured[k].title} : ${_measured[k].lines.join(' - ')}',
+                            style: const TextStyle(fontWeight: FontWeight.w600)),
+                      ),
+                    ]),
+                  ),
+                if (_measured.length == 2) ...[
+                  const Divider(height: 14),
+                  for (final l in between(_measured[0], _measured[1]))
+                    Text(l, style: const TextStyle(fontWeight: FontWeight.w700)),
+                ],
+              ]),
+        ),
+      ),
+    );
   }
 
   void _onFaceTap(int tri) {
@@ -279,6 +423,10 @@ class _CadPageState extends State<CadPage> {
     });
     _toEnd();
     final userText = (text.isEmpty ? '(photos seulement)' : text) + faces;
+    // the build goes on if the user leaves the app: a service keeps it awake, a notification says when it is over
+    var finished = false, failed = '';
+    unawaited(CadBackground.start(
+        _name.text.trim().isEmpty ? 'La piece se construit...' : _name.text.trim()));
     try {
       final r = await CadClient.design(
         url: cfg.url,
@@ -326,11 +474,13 @@ class _CadPageState extends State<CadPage> {
             r.costUsd));
         if (_nameAuto && first && r.title != null) _name.text = r.title!;
       });
+      finished = true;
       if (r.hasPart) {
         await _save();
         _renderThumb();
       }
     } on PlateVisionException catch (e) {
+      failed = e.message;
       if (mounted) {
         setState(() {
           _error = e.message;
@@ -340,6 +490,17 @@ class _CadPageState extends State<CadPage> {
         });
       }
     } finally {
+      var name = 'Votre piece';
+      try {
+        if (_name.text.trim().isNotEmpty) name = _name.text.trim();
+      } catch (_) {} // the page was left: its text field is gone
+      unawaited(CadBackground.stop(
+        notify: _away,
+        title: finished ? 'Piece terminee' : 'Construction interrompue',
+        body: finished
+            ? '$name est prete : touchez pour la voir.'
+            : (failed.isEmpty ? 'Touchez pour voir ce qui s\'est passe.' : failed),
+      ));
       if (mounted) setState(() => _busy = false);
       _toEnd();
     }
@@ -583,7 +744,6 @@ class _CadPageState extends State<CadPage> {
       _mesh = null;
       _thumb = null;
       _thumbOf = null;
-      _bbox = const [];
       _name.clear();
       _nameAuto = true;
       _error = null;
@@ -596,7 +756,29 @@ class _CadPageState extends State<CadPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final mesh = _mesh;
-    return Scaffold(
+    return PopScope(
+      canPop: !_busy,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final leave = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Construction en cours'),
+            content: const Text(
+                'La piece est en train de se construire. Si vous quittez cette page maintenant, elle sera perdue. Vous pouvez a la place quitter l\'application : elle continue et vous previent quand c\'est fini.'),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Rester')),
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Quitter quand meme')),
+            ],
+          ),
+        );
+        if (leave == true && context.mounted) Navigator.of(context).pop();
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: GestureDetector(
           onTap: _code == null ? null : _rename,
@@ -627,7 +809,8 @@ class _CadPageState extends State<CadPage> {
         // Hauteur disponible (elle fond quand le clavier s'ouvre) : la vue 3D
         // et les boutons s'adaptent pour ne jamais deborder.
         final h = box.maxHeight;
-        final viewH = math.min(_selecting ? 300.0 : 240.0, h * 0.34);
+        final viewH =
+            math.min((_selecting || _measuring) ? 300.0 : 240.0, h * 0.34);
         return Column(
           children: [
             if (mesh != null && mesh.count > 0) ...[
@@ -646,6 +829,8 @@ class _CadPageState extends State<CadPage> {
                         color: kLineaBlue,
                         smooth: true,
                         onTriangleTap: _selecting ? _onFaceTap : null,
+                        onSurfaceTap: _measuring ? _onMeasureTap : null,
+                        overlay: _measuring ? _measureOverlay : null,
                         highlight: _faceTris,
                       ),
                     ),
@@ -665,13 +850,30 @@ class _CadPageState extends State<CadPage> {
                             avatar: const Icon(Icons.touch_app, size: 18),
                             label: const Text('Choisir des faces'),
                             selected: _selecting,
-                            onSelected: (v) => setState(() => _selecting = v),
+                            onSelected: (v) => setState(() {
+                              _selecting = v;
+                              if (v) {
+                                _measuring = false;
+                                _measured.clear();
+                                _faceTris = {for (final f in _faces) ...f.tris};
+                              }
+                            }),
                           ),
-                          if (_bbox.length == 3)
-                            Text(
-                                '${_bbox.map((v) => v.toStringAsFixed(1)).join(' x ')} mm',
-                                style:
-                                    TextStyle(color: scheme.onSurfaceVariant)),
+                          FilterChip(
+                            avatar: const Icon(Icons.straighten, size: 18),
+                            label: const Text('Mesurer'),
+                            selected: _measuring,
+                            onSelected: (v) => setState(() {
+                              _measuring = v;
+                              _measured.clear();
+                              _faceTris = {};
+                              if (v) {
+                                _selecting = false;
+                              } else {
+                                _faceTris = {for (final f in _faces) ...f.tris};
+                              }
+                            }),
+                          ),
                           if (_step != null)
                             FilledButton.tonalIcon(
                               onPressed: () => shareBytes(
@@ -689,6 +891,7 @@ class _CadPageState extends State<CadPage> {
                         ],
                       ),
                     ),
+                    if (_measuring) _measurePanel(scheme),
                     if (_selecting && _faces.isEmpty)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
@@ -722,7 +925,7 @@ class _CadPageState extends State<CadPage> {
           ],
         );
       }),
-    );
+    ));
   }
 
   Widget _chat(ColorScheme scheme) {

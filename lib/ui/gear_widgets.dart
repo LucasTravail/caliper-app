@@ -353,6 +353,7 @@ class GearViewer extends StatefulWidget {
     this.color = const Color(0xFF96AABE),
     this.plate,
     this.onTriangleTap,
+    this.onSurfaceTap,
     this.highlight,
     this.smooth = false,
     this.overlay,
@@ -377,6 +378,9 @@ class GearViewer extends StatefulWidget {
 
   /// When set, a tap on the part gives the index of the triangle touched (in [mesh]); the triangles of [highlight] are drawn in orange.
   final void Function(int triangle)? onTriangleTap;
+
+  /// Like [onTriangleTap] but also gives the touched point of the surface (mm, in the frame of [mesh]).
+  final void Function(int triangle, List<double> point)? onSurfaceTap;
   final Set<int>? highlight;
 
   /// Fill the space given by the parent instead of using [height] (the full screen view).
@@ -621,6 +625,7 @@ class _GearViewerState extends State<GearViewer>
     final c = size.center(Offset.zero) + _pan;
     var best = -1;
     var bestDepth = -double.infinity;
+    var bA = 0.0, bB = 0.0, bW = 0.0;
     final sx = List<double>.filled(3, 0),
         sy = List<double>.filled(3, 0),
         sz = List<double>.filled(3, 0);
@@ -653,11 +658,22 @@ class _GearViewerState extends State<GearViewer>
       if (depth > bestDepth) {
         bestDepth = depth;
         best = i;
+        bA = a;
+        bB = b;
+        bW = w;
       }
     }
-    if (best >= 0)
-      widget.onTriangleTap
-          ?.call(_origin != null ? _origin![best] : best - _plateTris);
+    if (best >= 0) {
+      final tri = _origin != null ? _origin![best] : best - _plateTris;
+      widget.onTriangleTap?.call(tri);
+      if (widget.onSurfaceTap != null) {
+        final k = best * 9;
+        widget.onSurfaceTap!(tri, [
+          for (var q = 0; q < 3; q++)
+            bA * v[k + q] + bB * v[k + 3 + q] + bW * v[k + 6 + q]
+        ]);
+      }
+    }
   }
 
   void _reset() {
@@ -723,7 +739,9 @@ class _GearViewerState extends State<GearViewer>
     final view = GestureDetector(
       onDoubleTap: _reset,
       onTapUp:
-          widget.onTriangleTap == null ? null : (d) => _pick(d.localPosition),
+          (widget.onTriangleTap == null && widget.onSurfaceTap == null)
+              ? null
+              : (d) => _pick(d.localPosition),
       onScaleStart: (_) {
         _move.stop();
         _overlayAlpha = 1;

@@ -14,6 +14,8 @@ dependencies:
     sdk: flutter
   # BLE central. Pinned to the 1.x API (the 2.x line changed connect()).
   flutter_blue_plus: ^1.35.0
+  flutter_foreground_task: ^11.0.3
+  flutter_local_notifications: ^19.5.0
   flutter_secure_storage: ^11.2.0
   http: ^1.6.0
   image_picker: ^1.2.4

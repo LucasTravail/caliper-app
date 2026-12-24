@@ -57,13 +57,29 @@ def who(request: Request, authorization: str | None = Header(default=None)) -> s
 
 class Msg(BaseModel):
     role: str = Field(pattern="^(user|assistant)$")
-    content: str = Field(max_length=6000)
+    content: str = Field(max_length=60000)  # un message trop long est raccourci dans trim_history, pas refuse
 
 
 class CadRequest(BaseModel):
-    messages: list[Msg] = Field(min_length=1, max_length=30)
+    messages: list[Msg] = Field(min_length=1, max_length=400)  # une longue conversation est raccourcie (trim_history), pas refusee
     code: str | None = Field(default=None, max_length=30000)
     images: list[str] = Field(default_factory=list, max_length=4)  # base64 JPEG / PNG / WEBP, sent with the last message
+
+
+KEEP_LAST = 20   # derniers messages gardes en plus du premier
+MSG_CHARS = 6000
+
+
+def trim_history(msgs: list) -> list:
+    """Garde le 1er message (le cahier des charges) et les KEEP_LAST derniers ; le code actuel de la piece est joint
+    au dernier message, donc les echanges du milieu ne sont pas necessaires. Les messages trop longs sont coupes."""
+    out = [m.model_dump() for m in msgs]
+    if len(out) > KEEP_LAST + 1:
+        out = [out[0]] + out[-KEEP_LAST:]
+    for m in out[:-1]:
+        if len(m["content"]) > MSG_CHARS:
+            m["content"] = m["content"][:MSG_CHARS] + " [...]"
+    return out
 
 
 @app.get("/health")
@@ -91,7 +107,7 @@ def cad(req: CadRequest, tok: str = Depends(who)):
             raise HTTPException(400, "Image illisible.")
         if any(len(i) > 4_000_000 for i in imgs):
             raise HTTPException(413, "Image trop lourde (4 Mo maximum).")
-        return cad_ai.design(client(), [m.model_dump() for m in req.messages], req.code, imgs)
+        return cad_ai.design(client(), trim_history(req.messages), req.code, imgs)
     except ValueError as e:
         raise HTTPException(400, str(e))
     except RuntimeError as e:

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'gear.dart' show GearMesh;
+import 'mesh_measure.dart' show MeshTopo;
 
 /// A face of a part the user touched, found in the triangles of its mesh: the triangles that make it, and what to tell the
 /// assistant about it.
@@ -134,10 +135,8 @@ FaceInfo faceAround(GearMesh mesh, int seed) {
   if (areaOf(tris) < 6 || widthOf(tris) < 2) {
     // a curved surface: the touching triangles that do not turn away too fast, within a few millimetres
     planar = false;
-    tris = region((i) {
-      final dx = cen[i * 3] - c0[0], dy = cen[i * 3 + 1] - c0[1], dz = cen[i * 3 + 2] - c0[2];
-      return dot(i) > 0.8 && dx * dx + dy * dy + dz * dz < 64;
-    });
+    // the whole fillet / chamfer / round: everything that touches and is not part of a wide flat face
+    tris = MeshTopo.of(mesh).smoothRegion(seed);
   }
   final lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
   for (final i in tris) {

@@ -105,7 +105,7 @@ void main() {
     expect(find.text('Cube 1'), findsOneWidget);
     expect(find.text('STEP'), findsOneWidget);
     expect(find.text('STL'), findsOneWidget);
-    expect(find.textContaining('10.0 x 10.0 x 0.0 mm'), findsOneWidget);
+    expect(find.text('Mesurer'), findsOneWidget);
     expect(bodies.first.containsKey('code'), isFalse);
 
     await tester.enterText(find.byType(TextField), 'plus grand');

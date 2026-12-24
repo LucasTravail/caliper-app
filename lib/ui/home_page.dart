@@ -6,7 +6,6 @@ import '../ble/caliper_client.dart';
 import '../printer/printer_client.dart';
 import 'account_page.dart';
 import 'bearing_finder_page.dart';
-import 'box_page.dart';
 import 'cad_page.dart';
 import 'catalog_page.dart';
 import 'tool_icons.dart';
@@ -143,14 +142,6 @@ class HomePage extends StatelessWidget {
                       'Photo, plan DXF, piece 3D : une plaque devient un plan.',
                   premium: 'VIP',
                   onTap: () => _open(context, PlatePage(client: client)),
-                ),
-                _Tool(
-                  tool: ToolKind.box,
-                  title: 'Modelisation 3D',
-                  subtitle: 'Decrivez la piece, l\'IA vous guide.',
-                  premium: 'VIP',
-                  tag: 'BETA',
-                  onTap: () => _open(context, BoxPage(client: client, printer: printer)),
                 ),
                 _Tool(
                   icon: Icons.architecture,

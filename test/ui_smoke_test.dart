@@ -129,15 +129,15 @@ void main() {
     for (final t in ['Ressorts', 'Joints', 'Courroies']) {
       expect(find.text(t), findsOneWidget);
     }
-    await tester.scrollUntilVisible(find.text('Modelisation 3D'), 200,
+    await tester.scrollUntilVisible(find.text('CAO par IA'), 200,
         scrollable: find.byType(Scrollable).first);
-    expect(find.text('Modelisation 3D'), findsOneWidget);
+    expect(find.text('CAO par IA'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Ma bibliotheque'), 200,
         scrollable: find.byType(Scrollable).first);
     expect(find.text('Ma bibliotheque'), findsOneWidget);
     expect(find.text('Non connecte'),
         findsWidgets); // the chip and the status line
-    expect(find.text('VIP'), findsNWidgets(5));
+    expect(find.text('VIP'), findsNWidgets(4));
     {
       final ex = tester.takeException();
       expect(ex, isNull, reason: '$ex');
