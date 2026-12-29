@@ -577,12 +577,14 @@ class PlatePlan {
     final buckets = <(MeasureKind, bool), List<(int, String, double)>>{};
     for (final it in items) {
       if (it.hole < 0 || source.containsKey(it.hole)) continue;
-      if (it.kind != MeasureKind.edgeX && it.kind != MeasureKind.edgeY) continue;
+      if (it.kind != MeasureKind.edgeX && it.kind != MeasureKind.edgeY)
+        continue;
       final val = v[it.letter];
       if (val == null) continue;
       final h = plate.holes[it.hole];
       final near = it.kind == MeasureKind.edgeX ? h.cx < 0.5 : h.cy < 0.5;
-      buckets.putIfAbsent((it.kind, near), () => []).add((it.hole, it.letter, val));
+      buckets.putIfAbsent(
+          (it.kind, near), () => []).add((it.hole, it.letter, val));
     }
     final out = <HoleAlignment>[];
     buckets.forEach((key, list) {
@@ -593,7 +595,8 @@ class PlatePlan {
         final run = list.sublist(start, i);
         start = i;
         if (run.length < 2) continue;
-        final spread = run.last.$3 - run.first.$3; // run is sorted by value here
+        final spread =
+            run.last.$3 - run.first.$3; // run is sorted by value here
         run.sort((a, b) => a.$1.compareTo(b.$1));
         out.add(HoleAlignment(
           holes: [for (final e in run) e.$1],
@@ -758,7 +761,9 @@ class HoleAlignment {
         ? '${n[0]} et ${n[1]}'
         : '${n.sublist(0, n.length - 1).join(', ')} et ${n.last}';
     final m = mean.toStringAsFixed(2).replaceAll('.', ',');
-    final line = vertical ? 'sur une meme ligne verticale' : 'sur une meme ligne horizontale';
+    final line = vertical
+        ? 'sur une meme ligne verticale'
+        : 'sur une meme ligne horizontale';
     return 'Les trous $list sont a la meme distance $side ($m mm) : ils sont $line.';
   }
 }

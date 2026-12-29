@@ -390,7 +390,8 @@ class CaliperClient extends ChangeNotifier {
   // ---- commands ----
   Future<void> _send(int opcode) async {
     if (_ws != null) {
-      _bridgeSend({'t': 'write', 'hex': opcode.toRadixString(16).padLeft(2, '0')});
+      _bridgeSend(
+          {'t': 'write', 'hex': opcode.toRadixString(16).padLeft(2, '0')});
       return;
     }
     final c = _cmd;
@@ -461,7 +462,8 @@ class CaliperClient extends ChangeNotifier {
     if (_ws != null) {
       _bridgeSend({
         't': 'write',
-        'hex': [for (final b in bytes) b.toRadixString(16).padLeft(2, '0')].join()
+        'hex':
+            [for (final b in bytes) b.toRadixString(16).padLeft(2, '0')].join()
       });
       return;
     }

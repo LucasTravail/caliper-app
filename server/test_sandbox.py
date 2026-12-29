@@ -18,6 +18,81 @@ class Sandbox(unittest.TestCase):
         self.assertTrue(r["step"].startswith(b"ISO-10303-21"))
         self.assertGreater(len(r["stl"]), 200)
 
+    def test_named_pieces_come_one_after_the_other(self):
+        import struct
+        r = self.run_('''import cadquery as cq
+a = cq.Workplane("XY").box(10, 10, 10)
+b = cq.Workplane("XY").box(4, 4, 4).translate((30, 0, 0))
+parts = {"Boitier": a, "Cale": b}
+result = a.add(b)
+''')
+        self.assertTrue(r["ok"], r)
+        self.assertEqual([p["name"] for p in r["parts"]], ["Boitier", "Cale"])
+        self.assertEqual(sum(p["tris"] for p in r["parts"]), struct.unpack("<I", r["stl"][80:84])[0])
+
+    def test_pieces_with_colours(self):
+        import struct
+        r = self.run_('''import cadquery as cq
+carte = cq.Workplane("XY").box(40, 30, 1.6)
+rj45 = cq.Workplane("XY").box(16, 14, 13).translate((10, 0, 7))
+boitier = cq.Workplane("XY").box(10, 10, 10).translate((60, 0, 0))
+parts = {"PCB": [(carte, "#1e6b35"), (rj45, "#202020")], "Boitier": (boitier, "#E6E6E6"), "Cale": boitier.translate((20, 0, 0))}
+result = carte.add(rj45).add(boitier)
+''')
+        self.assertTrue(r["ok"], r)
+        pcb, boite, cale = r["parts"]
+        self.assertEqual([c["color"] for c in pcb["colors"]], ["#1E6B35", "#202020"])
+        self.assertEqual(sum(c["tris"] for c in pcb["colors"]), pcb["tris"])
+        self.assertEqual(boite["colors"][0]["color"], "#E6E6E6")
+        self.assertIsNone(cale["colors"][0]["color"])
+        self.assertEqual(sum(p["tris"] for p in r["parts"]), struct.unpack("<I", r["stl"][80:84])[0])
+
+    def test_real_object_shown_not_printed(self):
+        import struct
+        r = self.run_('''import cadquery as cq
+boitier = cq.Workplane("XY").box(50, 40, 10)
+carte = cq.Workplane("XY").box(40, 30, 1.6)
+reference = {"PCB": [(carte, "#1E6B35")]}
+result = boitier
+''')
+        self.assertTrue(r["ok"], r)
+        piece, pcb = r["parts"]
+        self.assertNotIn("ref", piece)
+        self.assertTrue(pcb["ref"])
+        self.assertEqual(pcb["colors"][0]["color"], "#1E6B35")
+        self.assertEqual(piece["tris"] + pcb["tris"], struct.unpack("<I", r["stl"][80:84])[0])
+        self.assertAlmostEqual(r["volume"], 50 * 40 * 10, delta=1)
+
+    def test_pictures_of_the_answers(self):
+        r = self.run_('''import cadquery as cq
+carte = cq.Workplane("XY").box(40, 30, 1.6)
+planche = cq.Workplane("XY").box(100, 60, 18).translate((0, 0, -10))
+illus = {"q2": {"Sur la planche": [(carte.translate((0, 0, 2)), "#1E6B35"), (planche, "#C8A06A")], "Vide": []}}
+result = carte
+''')
+        self.assertTrue(r["ok"], r)
+        (il,) = r["illus"]
+        self.assertEqual((il["q"], il["option"]), ("q2", "Sur la planche"))
+        self.assertEqual([c["color"] for c in il["colors"]], ["#1E6B35", "#C8A06A"])
+        self.assertEqual(len(il["stl"]), 84 + 50 * il["tris"])
+
+    def test_a_floating_tab_is_refused(self):
+        r = self.run_('''import cadquery as cq
+boitier = cq.Workplane("XY").box(40, 30, 10)
+patte = cq.Workplane("XY").box(10, 10, 3).translate((30, 0, -3.5))
+parts = {"Boitier": (boitier.union(patte), "#3B4A5C")}
+result = boitier.union(patte)
+''')
+        self.assertFalse(r["ok"])
+        self.assertIn("ne se touchent pas", r["error"])
+        ok = self.run_('''import cadquery as cq
+boitier = cq.Workplane("XY").box(40, 30, 10)
+patte = cq.Workplane("XY").box(10, 10, 3).translate((22, 0, -3.5))
+parts = {"Boitier": (boitier.union(patte), "#3B4A5C")}
+result = boitier.union(patte)
+''')
+        self.assertTrue(ok["ok"], ok)
+
     def test_refuses_dangerous_code(self):
         for bad in [
             "import os\nresult=None",

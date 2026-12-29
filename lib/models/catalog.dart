@@ -55,8 +55,7 @@ class CatMatch {
 
 /// The references that agree with every matching measure within its tolerance, best first.
 /// [measured] holds the values already divided by the field's divisor.
-List<CatMatch> findEntries(
-    CatVariant variant, Map<String, double> measured) {
+List<CatMatch> findEntries(CatVariant variant, Map<String, double> measured) {
   final out = <CatMatch>[];
   for (final e in variant.entries) {
     var err = 0.0, used = 0, ok = true;
@@ -86,27 +85,49 @@ CatVariant _oRings() {
     1.0: [2, 3, 4, 5, 6, 7, 8],
     1.5: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20],
     2.0: [
-      3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 24, 25, //
+      3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 24,
+      25, //
       26, 28, 30, 32, 34, 36, 38, 40
     ],
     2.5: [
-      5, 6, 7, 8, 9, 10, 12, 14, 15, 16, 18, 20, 22, 24, 25, 26, 28, 30, 32, 35, //
+      5, 6, 7, 8, 9, 10, 12, 14, 15, 16, 18, 20, 22, 24, 25, 26, 28, 30, 32,
+      35, //
       38, 40, 42, 45, 48, 50
     ],
     3.0: [
-      8, 10, 12, 14, 15, 16, 18, 20, 22, 24, 25, 26, 28, 30, 32, 34, 35, 36, 38, //
+      8, 10, 12, 14, 15, 16, 18, 20, 22, 24, 25, 26, 28, 30, 32, 34, 35, 36,
+      38, //
       40, 42, 44, 45, 48, 50, 52, 55, 60, 65, 70, 75, 80
     ],
     3.5: [
-      10, 12, 14, 15, 16, 18, 20, 22, 24, 25, 26, 28, 30, 32, 34, 35, 36, 38, 40, //
+      10, 12, 14, 15, 16, 18, 20, 22, 24, 25, 26, 28, 30, 32, 34, 35, 36, 38,
+      40, //
       42, 45, 48, 50, 52, 55, 58, 60, 65, 70, 75, 80, 85, 90, 95, 100
     ],
     4.0: [
-      20, 22, 25, 28, 30, 32, 35, 38, 40, 42, 45, 48, 50, 55, 60, 65, 70, 75, 80, //
+      20, 22, 25, 28, 30, 32, 35, 38, 40, 42, 45, 48, 50, 55, 60, 65, 70, 75,
+      80, //
       85, 90, 95, 100, 110, 120, 130
     ],
     5.0: [
-      30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 90, 100, 110, 120, 130, 140, 150
+      30,
+      35,
+      40,
+      45,
+      50,
+      55,
+      60,
+      65,
+      70,
+      75,
+      80,
+      90,
+      100,
+      110,
+      120,
+      130,
+      140,
+      150
     ],
   };
   String n(double v) =>
@@ -126,11 +147,13 @@ CatVariant _oRings() {
     entries: [
       for (final e in sizes.entries)
         for (final id in e.value)
-          CatEntry('${n(id.toDouble())} x ${n(e.key)}',
-              'Joint torique, diametre interieur ${n(id.toDouble())} mm, section ${n(e.key)} mm', {
-            'id': id.toDouble(),
-            'cs': e.key,
-          }),
+          CatEntry(
+              '${n(id.toDouble())} x ${n(e.key)}',
+              'Joint torique, diametre interieur ${n(id.toDouble())} mm, section ${n(e.key)} mm',
+              {
+                'id': id.toDouble(),
+                'cs': e.key,
+              }),
     ],
   );
 }
@@ -140,11 +163,16 @@ CatVariant _oRings() {
 
 CatVariant _lipSeals() {
   const list = <List<double>>[
-    [6, 16, 7], [8, 16, 7], [8, 22, 7], [10, 22, 7], [12, 22, 7], [12, 24, 7], //
-    [15, 28, 7], [15, 30, 7], [16, 28, 7], [17, 30, 7], [18, 30, 7], [20, 30, 7],
-    [20, 35, 7], [22, 35, 7], [25, 35, 7], [25, 40, 7], [28, 40, 7], [30, 42, 7],
-    [30, 47, 7], [32, 47, 7], [35, 47, 7], [35, 52, 7], [40, 52, 7], [40, 55, 8],
-    [45, 62, 8], [50, 65, 8], [50, 72, 8], [55, 72, 8], [60, 80, 8], [65, 85, 10],
+    [6, 16, 7], [8, 16, 7], [8, 22, 7], [10, 22, 7], [12, 22, 7],
+    [12, 24, 7], //
+    [15, 28, 7], [15, 30, 7], [16, 28, 7], [17, 30, 7], [18, 30, 7],
+    [20, 30, 7],
+    [20, 35, 7], [22, 35, 7], [25, 35, 7], [25, 40, 7], [28, 40, 7],
+    [30, 42, 7],
+    [30, 47, 7], [32, 47, 7], [35, 47, 7], [35, 52, 7], [40, 52, 7],
+    [40, 55, 8],
+    [45, 62, 8], [50, 65, 8], [50, 72, 8], [55, 72, 8], [60, 80, 8],
+    [65, 85, 10],
     [70, 90, 10], [75, 100, 10], [80, 100, 10],
   ];
   String n(double v) => v.toStringAsFixed(0);
@@ -164,7 +192,8 @@ CatVariant _lipSeals() {
     ],
     entries: [
       for (final s in list)
-        CatEntry('${n(s[0])} x ${n(s[1])} x ${n(s[2])}',
+        CatEntry(
+            '${n(s[0])} x ${n(s[1])} x ${n(s[2])}',
             'Joint a levre, arbre ${n(s[0])}, logement ${n(s[1])}, largeur ${n(s[2])} mm',
             {'d': s[0], 'D': s[1], 'B': s[2]}),
     ],
@@ -214,7 +243,8 @@ CatVariant _toothedBelts() {
     ],
     entries: [
       for (final b in list)
-        CatEntry(b[0] as String,
+        CatEntry(
+            b[0] as String,
             'Pas ${b[1]} mm, epaisseur ${b[2]} mm. Largeurs courantes : ${b[3]} mm',
             {'pitch': b[1] as double, 'thick': b[2] as double}),
     ],
@@ -244,7 +274,8 @@ CatVariant _vBelts() {
       CatField('width', 'Largeur (dessus)',
           'Grands becs sur la face la plus large, bord a bord.',
           tol: 0.8),
-      CatField('height', 'Hauteur', 'Grands becs entre le dessus et le dessous.',
+      CatField(
+          'height', 'Hauteur', 'Grands becs entre le dessus et le dessous.',
           tol: 0.8),
     ],
     entries: [
@@ -290,7 +321,8 @@ final List<CatVariant> beltVariants = [_toothedBelts(), _vBelts(), _polyV()];
 
 /// Usual wire diameters (mm) of spring wire.
 const List<double> standardWires = [
-  0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, //
+  0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8,
+  0.85, //
   0.9, 0.95, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.1, 2.2,
   2.3, 2.4, 2.5, 2.6, 2.8, 3.0, 3.2, 3.4, 3.6, 3.8, 4.0, 4.5, 5.0, 5.5, 6.0,
   6.5, 7.0, 8.0,
@@ -363,7 +395,8 @@ class SpringSpec {
       return 'Le diametre exterieur doit etre plus grand que 2 fois le fil.';
     }
     if (coils < 2) return 'Il faut au moins 2 spires.';
-    if (activeCoils <= 0) return 'Trop peu de spires pour des extremites fermees.';
+    if (activeCoils <= 0)
+      return 'Trop peu de spires pour des extremites fermees.';
     if (freeLength <= solidLength) {
       return 'La longueur libre est plus courte que le ressort a spires jointives : verifiez les mesures.';
     }

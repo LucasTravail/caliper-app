@@ -25,7 +25,8 @@ class _PrinterWizardState extends State<PrinterWizard> {
   late BambuModel _model = widget.initial?.model ?? bambuModels.first;
   late final _ip = TextEditingController(text: widget.initial?.ip ?? '');
   final _code = TextEditingController();
-  late final _serial = TextEditingController(text: widget.initial?.serial ?? '');
+  late final _serial =
+      TextEditingController(text: widget.initial?.serial ?? '');
   bool _showCode = false;
   bool _testing = false;
 
@@ -40,11 +41,15 @@ class _PrinterWizardState extends State<PrinterWizard> {
   }
 
   bool get _detailsOk =>
-      validIp(_ip.text) && validAccessCode(_code.text) && validSerial(_serial.text);
+      validIp(_ip.text) &&
+      validAccessCode(_code.text) &&
+      validSerial(_serial.text);
 
   Future<void> _test() async {
     final p = BambuPrinter(
-        modelId: _model.id, ip: _ip.text.trim(), serial: _serial.text.trim().toUpperCase());
+        modelId: _model.id,
+        ip: _ip.text.trim(),
+        serial: _serial.text.trim().toUpperCase());
     setState(() {
       _step = 5;
       _testing = true;
@@ -70,7 +75,8 @@ class _PrinterWizardState extends State<PrinterWizard> {
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text('Etape ${_step + 1} sur $_steps', style: text.labelMedium),
+                  child: Text('Etape ${_step + 1} sur $_steps',
+                      style: text.labelMedium),
                 ),
               ),
               Expanded(
@@ -130,7 +136,9 @@ class _PrinterWizardState extends State<PrinterWizard> {
           for (final m in bambuModels)
             ChoiceChip(
               avatar: ToolIcon(ToolKind.printer,
-                  size: 18, color: m.id == _model.id ? c.onSecondaryContainer : c.primary),
+                  size: 18,
+                  color:
+                      m.id == _model.id ? c.onSecondaryContainer : c.primary),
               label: Text(m.label),
               selected: m.id == _model.id,
               onSelected: (_) => setState(() => _model = m),
@@ -182,7 +190,9 @@ class _PrinterWizardState extends State<PrinterWizard> {
       const SizedBox(height: 12),
       const Text('Touchez « Mode LAN uniquement » pour l\'activer.'),
       const SizedBox(height: 12),
-      _note(context, Icons.info_outline,
+      _note(
+          context,
+          Icons.info_outline,
           'Tant que ce mode est actif, l\'imprimante n\'est plus reliee au cloud Bambu Lab (pas de Bambu Handy a distance). '
           'Vous pouvez le desactiver quand vous voulez. Les noms peuvent varier un peu selon la version du firmware.'),
     ];
@@ -229,7 +239,9 @@ class _PrinterWizardState extends State<PrinterWizard> {
           suffixIcon: suffix ??
               (typed
                   ? Icon(ok ? Icons.check_circle : Icons.error_outline,
-                      color: ok ? const Color(0xFF3DDC84) : Theme.of(context).colorScheme.error)
+                      color: ok
+                          ? const Color(0xFF3DDC84)
+                          : Theme.of(context).colorScheme.error)
                   : null),
         );
     return [
@@ -240,7 +252,8 @@ class _PrinterWizardState extends State<PrinterWizard> {
       TextField(
         controller: _ip,
         keyboardType: TextInputType.number,
-        decoration: deco('Adresse IP', '192.168.1.42', validIp(_ip.text), _ip.text.isNotEmpty),
+        decoration: deco('Adresse IP', '192.168.1.42', validIp(_ip.text),
+            _ip.text.isNotEmpty),
         onChanged: (_) => setState(() {}),
       ),
       const _Where('Reglages > Reseau > Adresse IP'),
@@ -250,8 +263,8 @@ class _PrinterWizardState extends State<PrinterWizard> {
         autocorrect: false,
         enableSuggestions: false,
         obscureText: !_showCode,
-        decoration: deco('Code d\'acces', '8 caracteres', validAccessCode(_code.text),
-            _code.text.isNotEmpty,
+        decoration: deco('Code d\'acces', '8 caracteres',
+            validAccessCode(_code.text), _code.text.isNotEmpty,
             suffix: IconButton(
               tooltip: _showCode ? 'Masquer' : 'Afficher',
               icon: Icon(_showCode ? Icons.visibility_off : Icons.visibility),
@@ -266,11 +279,12 @@ class _PrinterWizardState extends State<PrinterWizard> {
         autocorrect: false,
         enableSuggestions: false,
         textCapitalization: TextCapitalization.characters,
-        decoration: deco('Numero de serie', '15 caracteres', validSerial(_serial.text),
-            _serial.text.isNotEmpty),
+        decoration: deco('Numero de serie', '15 caracteres',
+            validSerial(_serial.text), _serial.text.isNotEmpty),
         onChanged: (_) => setState(() {}),
       ),
-      const _Where('Reglages > Appareil > Numero de serie, ou etiquette sur l\'imprimante'),
+      const _Where(
+          'Reglages > Appareil > Numero de serie, ou etiquette sur l\'imprimante'),
       const SizedBox(height: 12),
       _note(context, Icons.lock_outline,
           'Le code d\'acces est garde dans le stockage securise du telephone et ne quitte jamais votre reseau.'),
@@ -297,7 +311,8 @@ class _PrinterWizardState extends State<PrinterWizard> {
         const SizedBox(height: 12),
         const Icon(Icons.check_circle, size: 72, color: Color(0xFF3DDC84)),
         const SizedBox(height: 12),
-        Text('Imprimante connectee', style: text.titleLarge, textAlign: TextAlign.center),
+        Text('Imprimante connectee',
+            style: text.titleLarge, textAlign: TextAlign.center),
         const SizedBox(height: 4),
         Text('Bambu Lab ${_model.label}', textAlign: TextAlign.center),
         const SizedBox(height: 16),
@@ -306,22 +321,26 @@ class _PrinterWizardState extends State<PrinterWizard> {
             padding: const EdgeInsets.all(12),
             child: Column(children: [
               _kv('Etat', s.stateText),
-              if (s.nozzle != null) _kv('Buse', '${s.nozzle!.toStringAsFixed(0)} °C'),
-              if (s.bed != null) _kv('Plateau', '${s.bed!.toStringAsFixed(0)} °C'),
+              if (s.nozzle != null)
+                _kv('Buse', '${s.nozzle!.toStringAsFixed(0)} °C'),
+              if (s.bed != null)
+                _kv('Plateau', '${s.bed!.toStringAsFixed(0)} °C'),
               if (s.wifi != null) _kv('Signal Wi-Fi', s.wifi!),
             ]),
           ),
         ),
         const SizedBox(height: 16),
         FilledButton(
-            onPressed: () => Navigator.pop(context, true), child: const Text('Termine')),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Termine')),
       ];
     }
     return [
       const SizedBox(height: 12),
       Icon(Icons.error_outline, size: 72, color: c.error),
       const SizedBox(height: 12),
-      Text('Connexion impossible', style: text.titleLarge, textAlign: TextAlign.center),
+      Text('Connexion impossible',
+          style: text.titleLarge, textAlign: TextAlign.center),
       const SizedBox(height: 8),
       Text(_client.error ?? 'Erreur inconnue.', textAlign: TextAlign.center),
       const SizedBox(height: 20),
@@ -349,7 +368,8 @@ class _PrinterWizardState extends State<PrinterWizard> {
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
           const SizedBox(width: 10),
-          Expanded(child: Text(t, style: Theme.of(context).textTheme.bodySmall)),
+          Expanded(
+              child: Text(t, style: Theme.of(context).textTheme.bodySmall)),
         ]),
       );
 }
@@ -363,9 +383,11 @@ class _Where extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(top: 4, left: 4),
         child: Row(children: [
-          Icon(Icons.route, size: 14, color: Theme.of(context).colorScheme.outline),
+          Icon(Icons.route,
+              size: 14, color: Theme.of(context).colorScheme.outline),
           const SizedBox(width: 6),
-          Expanded(child: Text(text, style: Theme.of(context).textTheme.bodySmall)),
+          Expanded(
+              child: Text(text, style: Theme.of(context).textTheme.bodySmall)),
         ]),
       );
 }

@@ -32,7 +32,8 @@ class OtaError {
         2 => 'Le fichier est trop gros pour la memoire du Caliper.',
         3 => 'Batterie trop faible : branchez le Caliper ou chargez-le.',
         4 => 'Le Caliper n\'a pas pu ecrire dans sa memoire.',
-        5 => 'Le fichier recu est different de celui envoye (somme de controle).',
+        5 =>
+          'Le fichier recu est different de celui envoye (somme de controle).',
         6 => 'Ce fichier n\'est pas un firmware valide pour ce Caliper.',
         7 => 'Le Caliper est occupe (mesure guidee en cours ?).',
         8 => 'Le Caliper n\'a plus rien recu : mise a jour abandonnee.',
@@ -104,7 +105,8 @@ class FirmwareUpdater {
   void cancel() => _cancel = true;
 
   /// Sends [image]. Completes when the caliper has accepted it and restarts; throws [OtaException] otherwise.
-  Future<void> run(Uint8List image, void Function(OtaProgress) onProgress) async {
+  Future<void> run(
+      Uint8List image, void Function(OtaProgress) onProgress) async {
     final problem = checkImage(image);
     if (problem != null) throw OtaException(problem);
     final chunk = link.chunkPayload.clamp(16, 512);
@@ -115,7 +117,8 @@ class FirmwareUpdater {
 
     // the next notification, whatever it is, within [timeout]
     Future<List<int>> next(Duration timeout, String what) async {
-      final ok = await events.moveNext().timeout(timeout, onTimeout: () => false);
+      final ok =
+          await events.moveNext().timeout(timeout, onTimeout: () => false);
       if (!ok) throw OtaException('Le Caliper ne repond plus ($what).');
       return events.current;
     }

@@ -5,7 +5,8 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
-import 'package:flutter/services.dart' show MethodCall, MethodChannel, PlatformException;
+import 'package:flutter/services.dart'
+    show MethodCall, MethodChannel, PlatformException;
 import 'package:crypto/crypto.dart';
 
 import 'bambu.dart';
@@ -44,9 +45,11 @@ Uint8List buildPrintPackage({
   final index = <String, int>{};
   final verts = StringBuffer(), faces = StringBuffer();
   int vid(double x, double y, double z) {
-    final key = '${x.toStringAsFixed(4)} ${y.toStringAsFixed(4)} ${z.toStringAsFixed(4)}';
+    final key =
+        '${x.toStringAsFixed(4)} ${y.toStringAsFixed(4)} ${z.toStringAsFixed(4)}';
     return index.putIfAbsent(key, () {
-      verts.write('<vertex x="${x.toStringAsFixed(4)}" y="${y.toStringAsFixed(4)}" z="${z.toStringAsFixed(4)}"/>');
+      verts.write(
+          '<vertex x="${x.toStringAsFixed(4)}" y="${y.toStringAsFixed(4)}" z="${z.toStringAsFixed(4)}"/>');
       return index.length;
     });
   }
@@ -72,7 +75,8 @@ Uint8List buildPrintPackage({
   final grams = r.grams.toStringAsFixed(2);
 
   final a = Archive();
-  void add(String name, List<int> data) => a.addFile(ArchiveFile(name, data.length, data));
+  void add(String name, List<int> data) =>
+      a.addFile(ArchiveFile(name, data.length, data));
   add(
       '[Content_Types].xml',
       utf8.encode('<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -133,7 +137,8 @@ Uint8List buildPrintPackage({
 // The commands
 
 /// The addresses to try, in order, for a file that was sent to the root of the printer's storage.
-List<String> fileUrls(String fileName) => ['ftp:///$fileName', 'file:///sdcard/$fileName', 'file:///usb/$fileName'];
+List<String> fileUrls(String fileName) =>
+    ['ftp:///$fileName', 'file:///sdcard/$fileName', 'file:///usb/$fileName'];
 
 /// The MQTT message that starts the print of a `.gcode.3mf` that is on the printer's SD card, on the filament [tray]
 /// (a slot of the AMS, the external spool, or null when nothing was chosen).
@@ -162,23 +167,27 @@ String projectFileCommand({
         ? {'ams_id': 255, 'slot_id': 255}
         : {'ams_id': tray.amsId, 'slot_id': tray.slot}
   ];
+  // the H2 series ignores, without a word, a start whose task has no number or no file name (seen on an H2S, firmware 01.02)
+  final h2 = model.family == BambuFamily.h2;
+  final id = '${DateTime.now().millisecondsSinceEpoch & 0x7fffffff}';
   return jsonEncode({
     'print': {
       'sequence_id': '${DateTime.now().millisecondsSinceEpoch % 100000}',
       'command': 'project_file',
       'param': 'Metadata/plate_1.gcode',
-      'project_id': '0',
+      'project_id': h2 ? id : '0',
       'profile_id': '0',
-      'task_id': '0',
-      'subtask_id': '0',
+      'task_id': h2 ? id : '0',
+      'subtask_id': h2 ? id : '0',
       'subtask_name': title,
-      'file': '',
+      'file': h2 ? fileName : '',
       // "ftp:///name" is relative to the root of the file server: the SD card, or the USB drive of the H2 series
       'url': url ?? 'ftp:///$fileName',
       'md5': md5,
       'timelapse': false,
       'bed_type': 'auto',
       'bed_levelling': bedLevelling,
+      'bed_leveling': bedLevelling, // the spelling of the newer firmwares
       'flow_cali': false,
       'vibration_cali': false,
       'layer_inspect': false,
@@ -188,9 +197,14 @@ String projectFileCommand({
     }
   });
 }
+
 /// `pause`, `resume` or `stop`.
 String controlCommand(String what) => jsonEncode({
-      'print': {'sequence_id': '${DateTime.now().millisecondsSinceEpoch % 100000}', 'command': what, 'param': ''}
+      'print': {
+        'sequence_id': '${DateTime.now().millisecondsSinceEpoch % 100000}',
+        'command': what,
+        'param': ''
+      }
     });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -198,7 +212,8 @@ String controlCommand(String what) => jsonEncode({
 
 /// An open FTP conversation with the printer: connected, logged in, in binary mode.
 class _FtpSession {
-  _FtpSession._(this.control, this.reader, this.host, this.secure, this.timeout);
+  _FtpSession._(
+      this.control, this.reader, this.host, this.secure, this.timeout);
 
   final Socket control;
   final _Replies reader;
@@ -215,27 +230,39 @@ class _FtpSession {
     required String password,
   }) async {
     final control = secure
-        ? await SecureSocket.connect(host, port, onBadCertificate: (_) => true, timeout: timeout)
+        ? await SecureSocket.connect(host, port,
+            onBadCertificate: (_) => true, timeout: timeout)
         : await Socket.connect(host, port, timeout: timeout);
     final s = _FtpSession._(control, _Replies(control), host, secure, timeout);
     try {
       var r = await s.reader.next(timeout);
       _log('<- ${r.$1} ${r.$2}');
-      if (r.$1 != 220) throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'connexion'));
+      if (r.$1 != 220)
+        throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'connexion'));
       r = await s.cmd('USER $user');
-      if (r.$1 != 331 && r.$1 != 230) throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'identification'));
+      if (r.$1 != 331 && r.$1 != 230)
+        throw PrinterException(
+            FtpsUploader._explain(r.$1, r.$2, 'identification'));
       if (r.$1 == 331) {
         r = await s.cmd('PASS $password', shown: 'PASS ********');
-        if (r.$1 != 230) throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'identification'));
+        if (r.$1 != 230)
+          throw PrinterException(
+              FtpsUploader._explain(r.$1, r.$2, 'identification'));
       }
       if (secure) {
         r = await s.cmd('PBSZ 0');
-        if (r.$1 != 200) throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'securisation'));
+        if (r.$1 != 200)
+          throw PrinterException(
+              FtpsUploader._explain(r.$1, r.$2, 'securisation'));
         r = await s.cmd('PROT P');
-        if (r.$1 != 200) throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'securisation'));
+        if (r.$1 != 200)
+          throw PrinterException(
+              FtpsUploader._explain(r.$1, r.$2, 'securisation'));
       }
       r = await s.cmd('TYPE I');
-      if (r.$1 != 200) throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'preparation'));
+      if (r.$1 != 200)
+        throw PrinterException(
+            FtpsUploader._explain(r.$1, r.$2, 'preparation'));
     } catch (_) {
       control.destroy();
       rethrow;
@@ -262,9 +289,11 @@ class _FtpSession {
   /// turns it into a secure one.
   Future<Socket> openData() async {
     final r = await cmd('PASV');
-    if (r.$1 != 227) throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'preparation'));
+    if (r.$1 != 227)
+      throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'preparation'));
     final m = RegExp(r'(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)').firstMatch(r.$2);
-    if (m == null) throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'preparation'));
+    if (m == null)
+      throw PrinterException(FtpsUploader._explain(r.$1, r.$2, 'preparation'));
     final port = int.parse(m.group(5)!) * 256 + int.parse(m.group(6)!);
     return Socket.connect(host, port, timeout: timeout);
   }
@@ -274,8 +303,8 @@ class _FtpSession {
     if (!secure) return raw;
     try {
       _log('data: TLS handshake');
-      final s = await SecureSocket.secure(raw, host: host, onBadCertificate: (_) => true)
-          .timeout(timeout);
+      final s = await SecureSocket.secure(raw,
+          host: host, onBadCertificate: (_) => true).timeout(timeout);
       _log('data: TLS ok');
       return s;
     } on HandshakeException {
@@ -287,6 +316,7 @@ class _FtpSession {
           'L\'imprimante n\'a pas termine la connexion securisee du transfert (delai depasse).');
     }
   }
+
   void close() => control.destroy();
 }
 
@@ -309,11 +339,17 @@ class FtpsUploader {
 
   bool get _native => useNative ?? (Platform.isAndroid && secure);
 
-  Future<T> _session<T>(String host, String user, String password, Future<T> Function(_FtpSession) body) async {
+  Future<T> _session<T>(String host, String user, String password,
+      Future<T> Function(_FtpSession) body) async {
     _FtpSession? s;
     try {
       s = await _FtpSession.open(
-          host: host, port: port, secure: secure, timeout: timeout, user: user, password: password);
+          host: host,
+          port: port,
+          secure: secure,
+          timeout: timeout,
+          user: user,
+          password: password);
       return await body(s);
     } on PrinterException {
       rethrow;
@@ -323,7 +359,8 @@ class FtpsUploader {
     } on HandshakeException {
       throw PrinterException(_sessionReuse);
     } on TimeoutException {
-      throw PrinterException('L\'imprimante ne repond plus pendant le transfert.');
+      throw PrinterException(
+          'L\'imprimante ne repond plus pendant le transfert.');
     } finally {
       s?.close();
     }
@@ -339,37 +376,45 @@ class FtpsUploader {
   }) {
     if (_native) {
       return _NativeFtp.upload(
-          host: host, port: port, user: user, password: password, name: remoteName, bytes: bytes, onProgress: onProgress);
+          host: host,
+          port: port,
+          user: user,
+          password: password,
+          name: remoteName,
+          bytes: bytes,
+          onProgress: onProgress);
     }
     return _session(host, user, password, (s) async {
-        final raw = await s.openData();
-        Socket? data;
-        try {
-          s.control.write('STOR $remoteName\r\n');
-          _FtpSession._log('-> STOR $remoteName');
-          var r = await s.reader.next(timeout);
-          _FtpSession._log('<- ${r.$1} ${r.$2}');
-          if (r.$1 != 150 && r.$1 != 125) throw PrinterException(_explain(r.$1, r.$2, 'envoi'));
-          data = await s.secureData(raw);
-          const chunk = 16384;
-          for (var i = 0; i < bytes.length; i += chunk) {
-            final end = i + chunk > bytes.length ? bytes.length : i + chunk;
-            data.add(Uint8List.sublistView(bytes, i, end));
-            await data.flush();
-            onProgress?.call(end, bytes.length);
-          }
-          await data.close();
-          r = await s.reader.next(const Duration(seconds: 30));
-          _FtpSession._log('<- ${r.$1} ${r.$2}');
-          if (r.$1 != 226 && r.$1 != 250) throw PrinterException(_explain(r.$1, r.$2, 'envoi'));
-          try {
-            await s.cmd('QUIT');
-          } catch (_) {}
-        } finally {
-          data?.destroy();
-          raw.destroy();
+      final raw = await s.openData();
+      Socket? data;
+      try {
+        s.control.write('STOR $remoteName\r\n');
+        _FtpSession._log('-> STOR $remoteName');
+        var r = await s.reader.next(timeout);
+        _FtpSession._log('<- ${r.$1} ${r.$2}');
+        if (r.$1 != 150 && r.$1 != 125)
+          throw PrinterException(_explain(r.$1, r.$2, 'envoi'));
+        data = await s.secureData(raw);
+        const chunk = 16384;
+        for (var i = 0; i < bytes.length; i += chunk) {
+          final end = i + chunk > bytes.length ? bytes.length : i + chunk;
+          data.add(Uint8List.sublistView(bytes, i, end));
+          await data.flush();
+          onProgress?.call(end, bytes.length);
         }
-      });
+        await data.close();
+        r = await s.reader.next(const Duration(seconds: 30));
+        _FtpSession._log('<- ${r.$1} ${r.$2}');
+        if (r.$1 != 226 && r.$1 != 250)
+          throw PrinterException(_explain(r.$1, r.$2, 'envoi'));
+        try {
+          await s.cmd('QUIT');
+        } catch (_) {}
+      } finally {
+        data?.destroy();
+        raw.destroy();
+      }
+    });
   }
 
   /// The lines of a directory listing of [path] on the SD card ("" for the top).
@@ -379,38 +424,52 @@ class FtpsUploader {
     String path = '',
     String user = 'bblp',
   }) {
-    if (_native) return _NativeFtp.list(host: host, port: port, user: user, password: password, path: path);
+    if (_native)
+      return _NativeFtp.list(
+          host: host, port: port, user: user, password: password, path: path);
     return _session(host, user, password, (s) async {
-        final raw = await s.openData();
-        Socket? data;
-        try {
-          s.control.write(path.isEmpty ? 'LIST\r\n' : 'LIST $path\r\n');
-          _FtpSession._log('-> LIST $path');
-          var r = await s.reader.next(timeout);
+      final raw = await s.openData();
+      Socket? data;
+      try {
+        s.control.write(path.isEmpty ? 'LIST\r\n' : 'LIST $path\r\n');
+        _FtpSession._log('-> LIST $path');
+        var r = await s.reader.next(timeout);
+        _FtpSession._log('<- ${r.$1} ${r.$2}');
+        if (r.$1 != 150 && r.$1 != 125)
+          throw PrinterException(_explain(r.$1, r.$2, 'liste'));
+        data = await s.secureData(raw);
+        final collected = BytesBuilder();
+        final dataDone = data
+            .listen(collected.add, onError: (Object _) {})
+            .asFuture<void>()
+            .catchError((Object _) {});
+        // the printer says it is done on the control connection (226); the data connection may or may not be closed by then.
+        // Neither is waited for long: an empty or silent answer means the card does not answer.
+        var controlDone = false;
+        unawaited(s.reader.next(const Duration(seconds: 6)).then((r) {
+          controlDone = true;
           _FtpSession._log('<- ${r.$1} ${r.$2}');
-          if (r.$1 != 150 && r.$1 != 125) throw PrinterException(_explain(r.$1, r.$2, 'liste'));
-          data = await s.secureData(raw);
-          final collected = BytesBuilder();
-          final dataDone = data.listen(collected.add, onError: (Object _) {}).asFuture<void>().catchError((Object _) {});
-          // the printer says it is done on the control connection (226); the data connection may or may not be closed by then.
-          // Neither is waited for long: an empty or silent answer means the card does not answer.
-          var controlDone = false;
-          unawaited(s.reader.next(const Duration(seconds: 6)).then((r) {
-            controlDone = true;
-            _FtpSession._log('<- ${r.$1} ${r.$2}');
-          }).catchError((Object _) {}));
-          await Future.any([dataDone, Future<void>.delayed(const Duration(seconds: 6))]);
-          if (!controlDone) await Future<void>.delayed(const Duration(milliseconds: 400));
-          final text = utf8.decode(collected.takeBytes(), allowMalformed: true);
-          _FtpSession._log('listing: ${text.replaceAll('\r', '').replaceAll('\n', ' | ')}');
-          if (text.trim().isEmpty && !controlDone) {
-            throw PrinterException('La carte SD ne repond pas a la liste des fichiers (absente, illisible ou occupee ?).');
-          }
-          return text.split(RegExp(r'\r?\n')).where((l) => l.trim().isNotEmpty).toList();        } finally {
-          data?.destroy();
-          raw.destroy();
+        }).catchError((Object _) {}));
+        await Future.any(
+            [dataDone, Future<void>.delayed(const Duration(seconds: 6))]);
+        if (!controlDone)
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+        final text = utf8.decode(collected.takeBytes(), allowMalformed: true);
+        _FtpSession._log(
+            'listing: ${text.replaceAll('\r', '').replaceAll('\n', ' | ')}');
+        if (text.trim().isEmpty && !controlDone) {
+          throw PrinterException(
+              'La carte SD ne repond pas a la liste des fichiers (absente, illisible ou occupee ?).');
         }
-      });
+        return text
+            .split(RegExp(r'\r?\n'))
+            .where((l) => l.trim().isNotEmpty)
+            .toList();
+      } finally {
+        data?.destroy();
+        raw.destroy();
+      }
+    });
   }
 
   /// Removes a file from the SD card; false if it was not there.
@@ -421,7 +480,12 @@ class FtpsUploader {
     String user = 'bblp',
   }) {
     if (_native) {
-      return _NativeFtp.delete(host: host, port: port, user: user, password: password, name: remoteName);
+      return _NativeFtp.delete(
+          host: host,
+          port: port,
+          user: user,
+          password: password,
+          name: remoteName);
     }
     return _session(host, user, password, (s) async {
       final r = await s.cmd('DELE $remoteName');
@@ -434,16 +498,20 @@ class FtpsUploader {
       'Le fichier peut s\'exporter pour Bambu Studio.';
 
   static String _explain(int code, String text, String doing) {
-    if (code == 530) return 'Code d\'acces refuse pendant le transfert : verifiez-le dans « Mon compte ».';
+    if (code == 530)
+      return 'Code d\'acces refuse pendant le transfert : verifiez-le dans « Mon compte ».';
     if (code == 550 || code == 553 || code == 552 || code == 452) {
       return 'L\'imprimante refuse d\'ecrire le fichier ($code) : carte SD absente, pleine ou protegee, ou mode developpeur non active ?';
     }
-    if (code == 522 || code == 425 || code == 421 && text.toLowerCase().contains('ssl')) {
+    if (code == 522 ||
+        code == 425 ||
+        code == 421 && text.toLowerCase().contains('ssl')) {
       return _sessionReuse;
     }
     return 'Transfert refuse a l\'etape « $doing » ($code ${text.trim()}).';
   }
 }
+
 /// The server's replies: three digits and a text, possibly over several lines ("226-..." until "226 ...").
 class _Replies {
   _Replies(Stream<List<int>> s) {
@@ -479,7 +547,8 @@ class _Replies {
       if (m.group(2) == ' ') _ready.add((int.parse(m.group(1)!), m.group(3)!));
     }
     final w = _wait;
-    if (w != null && !w.isCompleted && (_ready.isNotEmpty || _closed)) w.complete();
+    if (w != null && !w.isCompleted && (_ready.isNotEmpty || _closed))
+      w.complete();
   }
 
   Future<(int, String)> next(Duration timeout) async {
@@ -508,26 +577,32 @@ class _NativeFtp {
     _channel.setMethodCallHandler((MethodCall c) async {
       if (c.method == 'progress') {
         final a = c.arguments as Map;
-        _progress?.call((a['sent'] as num).toInt(), (a['total'] as num).toInt());
+        _progress?.call(
+            (a['sent'] as num).toInt(), (a['total'] as num).toInt());
       }
     });
   }
 
-  static Map<String, Object?> _args(String host, int port, String user, String password, [Map<String, Object?> more = const {}]) =>
+  static Map<String, Object?> _args(
+          String host, int port, String user, String password,
+          [Map<String, Object?> more = const {}]) =>
       {'host': host, 'port': port, 'user': user, 'password': password, ...more};
 
   static PrinterException _error(PlatformException e) {
     final code = e.code, msg = e.message ?? '';
     if (kDebugMode) debugPrint('[ftp] native error: $code $msg');
     if (code.startsWith('ftp_')) {
-      return PrinterException(FtpsUploader._explain(int.tryParse(code.substring(4)) ?? 0, msg, 'transfert'));
+      return PrinterException(FtpsUploader._explain(
+          int.tryParse(code.substring(4)) ?? 0, msg, 'transfert'));
     }
     final m = msg.toLowerCase();
     if (m.contains('timeout') || m.contains('timed out')) {
-      return PrinterException('L\'imprimante ne repond plus pendant le transfert.');
+      return PrinterException(
+          'L\'imprimante ne repond plus pendant le transfert.');
     }
     if (m.contains('handshake') || m.contains('ssl')) {
-      return PrinterException('Connexion securisee impossible avec l\'imprimante ($msg).');
+      return PrinterException(
+          'Connexion securisee impossible avec l\'imprimante ($msg).');
     }
     return PrinterException(
         'Transfert impossible : l\'imprimante ne repond pas sur le port 990. Verifiez le mode LAN et le Wi-Fi. ($msg)');
@@ -545,7 +620,8 @@ class _NativeFtp {
     _setup();
     _progress = onProgress;
     try {
-      await _channel.invokeMethod('upload', _args(host, port, user, password, {'name': name, 'bytes': bytes}));
+      await _channel.invokeMethod('upload',
+          _args(host, port, user, password, {'name': name, 'bytes': bytes}));
     } on PlatformException catch (e) {
       throw _error(e);
     } finally {
@@ -562,7 +638,8 @@ class _NativeFtp {
   }) async {
     _setup();
     try {
-      final r = await _channel.invokeMethod<List<Object?>>('list', _args(host, port, user, password, {'path': path}));
+      final r = await _channel.invokeMethod<List<Object?>>(
+          'list', _args(host, port, user, password, {'path': path}));
       return [for (final l in r ?? const []) '$l'];
     } on PlatformException catch (e) {
       throw _error(e);
@@ -578,7 +655,9 @@ class _NativeFtp {
   }) async {
     _setup();
     try {
-      return await _channel.invokeMethod<bool>('delete', _args(host, port, user, password, {'name': name})) ?? false;
+      return await _channel.invokeMethod<bool>(
+              'delete', _args(host, port, user, password, {'name': name})) ??
+          false;
     } on PlatformException catch (e) {
       throw _error(e);
     }

@@ -8,7 +8,8 @@ import '../printer/printer_client.dart';
 
 /// Tries the whole chain to the printer and shows what each step saw, without printing anything. The report can be copied.
 class PrinterDiagnosticPage extends StatefulWidget {
-  const PrinterDiagnosticPage({super.key, required this.printer, this.uploader});
+  const PrinterDiagnosticPage(
+      {super.key, required this.printer, this.uploader});
 
   final PrinterClient printer;
 
@@ -29,7 +30,8 @@ class _PrinterDiagnosticPageState extends State<PrinterDiagnosticPage> {
     final p = widget.printer.printer ?? await PrinterStore.load();
     final code = await PrinterStore.code();
     if (p == null || code == null) {
-      setState(() => _problem = 'Aucune imprimante enregistree : connectez-la d\'abord dans « Mon compte ».');
+      setState(() => _problem =
+          'Aucune imprimante enregistree : connectez-la d\'abord dans « Mon compte ».');
       return;
     }
     setState(() {
@@ -39,7 +41,8 @@ class _PrinterDiagnosticPageState extends State<PrinterDiagnosticPage> {
       _steps = const [];
     });
     try {
-      final r = await PrinterDiagnostic(client: widget.printer, uploader: widget.uploader)
+      final r = await PrinterDiagnostic(
+              client: widget.printer, uploader: widget.uploader)
           .run(p, code, (s) {
         if (mounted) setState(() => _steps = s);
       });
@@ -69,9 +72,14 @@ class _PrinterDiagnosticPageState extends State<PrinterDiagnosticPage> {
           FilledButton.icon(
             onPressed: _running ? null : _run,
             icon: _running
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.health_and_safety),
-            label: Text(_running ? 'Diagnostic en cours...' : (_done ? 'Relancer' : 'Lancer le diagnostic')),
+            label: Text(_running
+                ? 'Diagnostic en cours...'
+                : (_done ? 'Relancer' : 'Lancer le diagnostic')),
           ),
           if (_problem != null)
             Padding(
@@ -83,37 +91,49 @@ class _PrinterDiagnosticPageState extends State<PrinterDiagnosticPage> {
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    s.ok == null && s.detail == '...'
-                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                        : Icon(
-                            s.ok == null
-                                ? Icons.info_outline
-                                : (s.ok! ? Icons.check_circle : Icons.error),
-                            color: s.ok == null
-                                ? c.outline
-                                : (s.ok! ? const Color(0xFF3DDC84) : c.error),
-                            size: 22),
-                    const SizedBox(width: 10),
-                    Expanded(child: Text(s.title, style: text.titleSmall)),
-                  ]),
-                  if (s.detail != '...')
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6, left: 32),
-                      child: SelectableText(s.detail, style: text.bodySmall),
-                    ),
-                ]),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        s.ok == null && s.detail == '...'
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2))
+                            : Icon(
+                                s.ok == null
+                                    ? Icons.info_outline
+                                    : (s.ok!
+                                        ? Icons.check_circle
+                                        : Icons.error),
+                                color: s.ok == null
+                                    ? c.outline
+                                    : (s.ok!
+                                        ? const Color(0xFF3DDC84)
+                                        : c.error),
+                                size: 22),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(s.title, style: text.titleSmall)),
+                      ]),
+                      if (s.detail != '...')
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6, left: 32),
+                          child:
+                              SelectableText(s.detail, style: text.bodySmall),
+                        ),
+                    ]),
               ),
             ),
           if (_done && _steps.isNotEmpty) ...[
             const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: PrinterDiagnostic.asText(_steps)));
+                await Clipboard.setData(
+                    ClipboardData(text: PrinterDiagnostic.asText(_steps)));
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(const SnackBar(content: Text('Rapport copie.')));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Rapport copie.')));
                 }
               },
               icon: const Icon(Icons.copy),

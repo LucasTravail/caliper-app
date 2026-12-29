@@ -173,8 +173,7 @@ class PremiumButton extends StatelessWidget {
                           fontWeight: FontWeight.w900,
                           letterSpacing: 0.8,
                           color: Color(0xFF3B2A00))),
-                  Icon(Icons.chevron_right,
-                      size: 16, color: Color(0xFF3B2A00)),
+                  Icon(Icons.chevron_right, size: 16, color: Color(0xFF3B2A00)),
                 ]),
               ),
             ),
@@ -195,19 +194,26 @@ class _Plan {
 }
 
 const _plans = [
-  _Plan('Decouverte', '0 EUR', 'pour toujours', 'Mesurer et retrouver une piece.',
-      ['Mesure en direct', 'Roulements, ressorts, joints, courroies', 'Pignons et plaques : apercu']),
-  _Plan('Atelier', '5 EUR', 'par mois', 'Tout dessiner et exporter.',
-      [
-        'Pignons et plaques par photo',
-        'DXF aux vraies dimensions, export STL',
-        '30 analyses IA par mois',
-        'Bibliotheque illimitee',
-      ]),
-  _Plan('Pro', '9 EUR', 'par mois', 'Concevoir sans limite.',
+  _Plan('Decouverte', '0 EUR', 'pour toujours',
+      'Mesurer et retrouver une piece.', [
+    'Mesure en direct',
+    'Roulements, ressorts, joints, courroies',
+    'Pignons et plaques : apercu'
+  ]),
+  _Plan('Atelier', '5 EUR', 'par mois', 'Tout dessiner et exporter.', [
+    'Pignons et plaques par photo',
+    'DXF aux vraies dimensions, export STL',
+    '30 analyses IA par mois',
+    'Bibliotheque illimitee',
+  ]),
+  _Plan(
+      'Pro',
+      '9 EUR',
+      'par mois',
+      'Concevoir sans limite.',
       [
         'Tout Atelier',
-        'Modelisation 3D par IA, impression directe',
+        'CAO par IA : fichiers STEP et STL',
         'Analyses IA illimitees',
         'Les nouveautes en avant-premiere',
       ],
@@ -250,7 +256,11 @@ class _PremiumPageState extends State<PremiumPage> {
 
   Widget _plan(BuildContext context, _Plan p) {
     final text = Theme.of(context).textTheme;
-    final border = p.best ? kGold : (p.price.startsWith('0') ? Colors.white24 : Colors.lightBlueAccent.withValues(alpha: 0.7));
+    final border = p.best
+        ? kGold
+        : (p.price.startsWith('0')
+            ? Colors.white24
+            : Colors.lightBlueAccent.withValues(alpha: 0.7));
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
@@ -282,11 +292,13 @@ class _PremiumPageState extends State<PremiumPage> {
             if (p.best) const PremiumBadge(label: 'LE MEILLEUR'),
           ]),
           const SizedBox(height: 2),
-          Text(p.pitch, style: text.bodyMedium?.copyWith(color: Colors.white70)),
+          Text(p.pitch,
+              style: text.bodyMedium?.copyWith(color: Colors.white70)),
           const SizedBox(height: 10),
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
             Text(p.price,
-                style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+                style:
+                    text.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
             const SizedBox(width: 6),
             Flexible(
                 child: Padding(
@@ -297,9 +309,15 @@ class _PremiumPageState extends State<PremiumPage> {
           for (final f in p.perks)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              child:
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Icon(Icons.check_circle,
-                    size: 18, color: p.best ? kGold : (p.price.startsWith('0') ? Colors.white54 : Colors.lightBlueAccent)),
+                    size: 18,
+                    color: p.best
+                        ? kGold
+                        : (p.price.startsWith('0')
+                            ? Colors.white54
+                            : Colors.lightBlueAccent)),
                 const SizedBox(width: 8),
                 Expanded(child: Text(f)),
               ]),
@@ -351,8 +369,8 @@ class _PremiumPageState extends State<PremiumPage> {
                 const SizedBox(height: 14),
                 Text('Du pied a coulisse a la piece finie',
                     textAlign: TextAlign.center,
-                    style: text.headlineSmall?.copyWith(
-                        color: kGold, fontWeight: FontWeight.w800)),
+                    style: text.headlineSmall
+                        ?.copyWith(color: kGold, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 8),
                 const Text(
                   'Photographiez, mesurez, imprimez. L\'IA fait le reste.',

@@ -8,7 +8,8 @@ import 'dart:math' as math;
 /// The letters on a grid 4 wide and 6 high (Y up), as strokes: "x,y x,y ..." joined by spaces, strokes separated by ";".
 const Map<String, String> _glyphs = {
   'A': '0,0 2,6 4,0;0.8,2 3.2,2',
-  'B': '0,0 0,6 2.5,6 3.6,5.4 3.6,3.6 2.5,3 0,3;2.5,3 3.8,2.4 3.8,0.6 2.5,0 0,0',
+  'B':
+      '0,0 0,6 2.5,6 3.6,5.4 3.6,3.6 2.5,3 0,3;2.5,3 3.8,2.4 3.8,0.6 2.5,0 0,0',
   'C': '4,5 3,6 1,6 0,5 0,1 1,0 3,0 4,1',
   'D': '0,0 0,6 2.5,6 4,4.5 4,1.5 2.5,0 0,0',
   'E': '4,6 0,6 0,0 4,0;0,3 3,3',
@@ -88,7 +89,10 @@ List<Stroke> textStrokes(String text, double size) {
         for (final pt in stroke.split(' '))
           () {
             final xy = pt.split(',');
-            return (x + double.parse(xy[0]) * k, double.parse(xy[1]) * k - size / 2);
+            return (
+              x + double.parse(xy[0]) * k,
+              double.parse(xy[1]) * k - size / 2
+            );
           }()
       ];
       for (var i = 0; i + 1 < p.length; i++) {
@@ -126,15 +130,20 @@ List<String> textLines(String text, List<double> c, String plane, double size,
     double deg(double r) => r * 180 / math.pi;
     switch (plane) {
       case 'top':
-        lines.add('$op box c=${_n(c[0] + mu)},${_n(c[1] + mv)},${_n(c[2] + mid)} s=${_n(len + w)},${_n(w)},${_n(h)} round=$rd rz=${_n(deg(math.atan2(dv, du)))}');
+        lines.add(
+            '$op box c=${_n(c[0] + mu)},${_n(c[1] + mv)},${_n(c[2] + mid)} s=${_n(len + w)},${_n(w)},${_n(h)} round=$rd rz=${_n(deg(math.atan2(dv, du)))}');
       case 'front': // outside is -Y, reading to +X
-        lines.add('$op box c=${_n(c[0] + mu)},${_n(c[1] - mid)},${_n(c[2] + mv)} s=${_n(len + w)},${_n(h)},${_n(w)} round=$rd ry=${_n(-deg(math.atan2(dv, du)))}');
+        lines.add(
+            '$op box c=${_n(c[0] + mu)},${_n(c[1] - mid)},${_n(c[2] + mv)} s=${_n(len + w)},${_n(h)},${_n(w)} round=$rd ry=${_n(-deg(math.atan2(dv, du)))}');
       case 'back': // outside is +Y, reading to -X
-        lines.add('$op box c=${_n(c[0] - mu)},${_n(c[1] + mid)},${_n(c[2] + mv)} s=${_n(len + w)},${_n(h)},${_n(w)} round=$rd ry=${_n(-deg(math.atan2(dv, -du)))}');
+        lines.add(
+            '$op box c=${_n(c[0] - mu)},${_n(c[1] + mid)},${_n(c[2] + mv)} s=${_n(len + w)},${_n(h)},${_n(w)} round=$rd ry=${_n(-deg(math.atan2(dv, -du)))}');
       case 'left': // outside is -X, reading to -Y
-        lines.add('$op box c=${_n(c[0] - mid)},${_n(c[1] - mu)},${_n(c[2] + mv)} s=${_n(h)},${_n(len + w)},${_n(w)} round=$rd rx=${_n(deg(math.atan2(dv, -du)))}');
+        lines.add(
+            '$op box c=${_n(c[0] - mid)},${_n(c[1] - mu)},${_n(c[2] + mv)} s=${_n(h)},${_n(len + w)},${_n(w)} round=$rd rx=${_n(deg(math.atan2(dv, -du)))}');
       default: // right: outside is +X, reading to +Y
-        lines.add('$op box c=${_n(c[0] + mid)},${_n(c[1] + mu)},${_n(c[2] + mv)} s=${_n(h)},${_n(len + w)},${_n(w)} round=$rd rx=${_n(deg(math.atan2(dv, du)))}');
+        lines.add(
+            '$op box c=${_n(c[0] + mid)},${_n(c[1] + mu)},${_n(c[2] + mv)} s=${_n(h)},${_n(len + w)},${_n(w)} round=$rd rx=${_n(deg(math.atan2(dv, du)))}');
     }
   }
   return lines;
@@ -160,14 +169,21 @@ String expandTexts(String text) {
       final eq = t.indexOf('=');
       if (eq > 0) args[t.substring(0, eq).toLowerCase()] = t.substring(eq + 1);
     }
-    final c = [for (final v in (args['c'] ?? '0,0,0').split(',')) double.tryParse(v) ?? 0.0];
+    final c = [
+      for (final v in (args['c'] ?? '0,0,0').split(','))
+        double.tryParse(v) ?? 0.0
+    ];
     while (c.length < 3) {
       c.add(0);
     }
-    final size = (double.tryParse(args['size'] ?? '') ?? 4).clamp(1.0, 60.0).toDouble();
-    out.addAll(textLines((args['txt'] ?? '').replaceAll('_', ' '), c, (args['plane'] ?? 'top').toLowerCase(), size,
+    final size =
+        (double.tryParse(args['size'] ?? '') ?? 4).clamp(1.0, 60.0).toDouble();
+    out.addAll(textLines((args['txt'] ?? '').replaceAll('_', ' '), c,
+        (args['plane'] ?? 'top').toLowerCase(), size,
         raised: m.group(1) == '+',
-        depth: (double.tryParse(args['d'] ?? '') ?? 0.3).clamp(0.2, 0.4).toDouble(),
+        depth: (double.tryParse(args['d'] ?? '') ?? 0.3)
+            .clamp(0.2, 0.4)
+            .toDouble(),
         width: double.tryParse(args['w'] ?? '')));
   }
   return out.join('\n');

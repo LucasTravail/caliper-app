@@ -17,6 +17,12 @@ class PrinterException implements Exception {
 }
 
 /// The network side, apart so that the tests can play a fake printer.
+
+/// The bytes of an MQTT message, in UTF-8. (`addString` writes one byte per character: a name with an accent, "poignée",
+/// then makes an invalid JSON that the printer drops without a word.)
+MqttClientPayloadBuilder mqttPayload(String message) =>
+    MqttClientPayloadBuilder()..addUTF8String(message);
+
 abstract class PrinterTransport {
   /// Connects (throws [PrinterException] with a useful message) and starts listening to the printer's reports.
   Future<void> connect(
@@ -47,7 +53,9 @@ class MqttTransport implements PrinterTransport {
 
   @override
   Future<void> connect(
-      {required String host, required String serial, required String code}) async {
+      {required String host,
+      required String serial,
+      required String code}) async {
     final c = MqttServerClient.withPort(
         host, 'linea_${DateTime.now().millisecondsSinceEpoch}', 8883)
       ..secure = true
@@ -101,7 +109,8 @@ class MqttTransport implements PrinterTransport {
       for (final e in events) {
         final m = e.payload;
         if (m is MqttPublishMessage) {
-          _reports.add(MqttPublishPayload.bytesToStringAsString(m.payload.message));
+          _reports
+              .add(MqttPublishPayload.bytesToStringAsString(m.payload.message));
         }
       }
     });
@@ -112,8 +121,7 @@ class MqttTransport implements PrinterTransport {
   void publish(String topic, String message) {
     final c = _c;
     if (c == null) return;
-    final b = MqttClientPayloadBuilder()..addString(message);
-    c.publishMessage(topic, MqttQos.atMostOnce, b.payload!);
+    c.publishMessage(topic, MqttQos.atMostOnce, mqttPayload(message).payload!);
   }
 
   @override
@@ -188,6 +196,7 @@ class PrinterClient extends ChangeNotifier {
     exchanges.add(s);
     if (exchanges.length > 12) exchanges.removeAt(0);
   }
+
   bool get connected => link == PrinterLink.connected;
 
   void _set(PrinterLink l, {String? err}) {
@@ -207,7 +216,8 @@ class PrinterClient extends ChangeNotifier {
     final first = Completer<void>();
     _firstReport = first;
     try {
-      await t.connect(host: p.ip.trim(), serial: p.serial.trim(), code: code.trim());
+      await t.connect(
+          host: p.ip.trim(), serial: p.serial.trim(), code: code.trim());
       _reportSub = t.reports.listen(_onReport);
       _closedSub = t.closed.listen((_) {
         if (link == PrinterLink.connected) {
@@ -221,7 +231,8 @@ class PrinterClient extends ChangeNotifier {
     } on TimeoutException {
       await _drop();
       _set(PrinterLink.failed,
-          err: 'Connecte, mais l\'imprimante ne repond pas : verifiez le numero de serie (15 caracteres) et que le mode developpeur est active.');
+          err:
+              'Connecte, mais l\'imprimante ne repond pas : verifiez le numero de serie (15 caracteres) et que le mode developpeur est active.');
       return;
     } on PrinterException catch (e) {
       await _drop();
@@ -247,10 +258,23 @@ class PrinterClient extends ChangeNotifier {
   /// What the printer is doing, in one line, each time one of the fields that matter changes: the raw reports are long, and cut.
   void _logStatusChange(Map<String, dynamic> part) {
     const keys = [
-      'gcode_state', 'stg_cur', 'mc_print_stage', 'print_error', 'gcode_file_prepare_percent', 'subtask_name',
-      'lan_task_id', 'print_type', 'nozzle_diameter', 'mc_percent', 'err', 'fail_reason'
+      'gcode_state',
+      'stg_cur',
+      'mc_print_stage',
+      'print_error',
+      'gcode_file_prepare_percent',
+      'subtask_name',
+      'lan_task_id',
+      'print_type',
+      'nozzle_diameter',
+      'mc_percent',
+      'err',
+      'fail_reason'
     ];
-    final sub = <String, dynamic>{for (final k in keys) if (part.containsKey(k)) k: part[k]};
+    final sub = <String, dynamic>{
+      for (final k in keys)
+        if (part.containsKey(k)) k: part[k]
+    };
     final hms = part['hms'];
     if (hms is List && hms.isNotEmpty) sub['hms'] = hms;
     if (sub.isEmpty) return;
@@ -267,13 +291,16 @@ class PrinterClient extends ChangeNotifier {
     // the answer to the version request: "info", not "print"
     try {
       final j = jsonDecode(raw);
-      if (j is Map && j['info'] is Map && j['info']['command'] == 'get_version') {
+      if (j is Map &&
+          j['info'] is Map &&
+          j['info']['command'] == 'get_version') {
         final info = Map<String, dynamic>.from(j['info'] as Map);
         moduleVersions = [
           for (final m in (info['module'] as List? ?? const []))
             if (m is Map && m['sw_ver'] != null) '${m['name']} ${m['sw_ver']}'
         ];
-        _note('recu : version ${moduleVersions.length} modules, resultat ${info['result']}');
+        _note(
+            'recu : version ${moduleVersions.length} modules, resultat ${info['result']}');
         final w = _versionWait;
         if (w != null && !w.isCompleted) w.complete(info);
       }
@@ -281,7 +308,8 @@ class PrinterClient extends ChangeNotifier {
     if (kDebugMode) {
       // the first full state is logged whole (it shows what this printer reports), the next ones shortened
       final limit = _logged++ < 2 ? 30000 : 500;
-      debugPrint('[printer] <- ${raw.length > limit ? '${raw.substring(0, limit)}...' : raw}');
+      debugPrint(
+          '[printer] <- ${raw.length > limit ? '${raw.substring(0, limit)}...' : raw}');
     }
     final part = PrinterStatus.printPart(raw);
     if (part == null) return;
@@ -296,9 +324,22 @@ class PrinterClient extends ChangeNotifier {
     // answers to commands, and errors, are kept to be shown if a print does not start
     final cmd = part['command'];
     final err = part['print_error'];
-    if ((cmd is String && cmd != 'push_status' && cmd != 'pushall') || (err is num && err != 0)) {
-      const keys = ['command', 'result', 'reason', 'err_code', 'print_error', 'gcode_state', 'mc_print_stage', 'sequence_id'];
-      _note('recu : ${jsonEncode({for (final k in keys) if (part.containsKey(k)) k: part[k]})}');
+    if ((cmd is String && cmd != 'push_status' && cmd != 'pushall') ||
+        (err is num && err != 0)) {
+      const keys = [
+        'command',
+        'result',
+        'reason',
+        'err_code',
+        'print_error',
+        'gcode_state',
+        'mc_print_stage',
+        'sequence_id'
+      ];
+      _note('recu : ${jsonEncode({
+            for (final k in keys)
+              if (part.containsKey(k)) k: part[k]
+          })}');
     }
     // the answer to a command: "result": "fail" with a reason, or the state turning to preparing / printing
     final st = _starting;
@@ -339,7 +380,9 @@ class PrinterClient extends ChangeNotifier {
   void send(String message) {
     final p = printer;
     if (p == null || !connected) return;
-    if (kDebugMode) debugPrint('[printer] -> ${message.length > 900 ? message.substring(0, 900) : message}');
+    if (kDebugMode)
+      debugPrint(
+          '[printer] -> ${message.length > 900 ? message.substring(0, 900) : message}');
     _t?.publish(requestTopic(p.serial.trim()), message);
   }
 
@@ -347,7 +390,8 @@ class PrinterClient extends ChangeNotifier {
   Future<StartOutcome> sendStart(String message,
       {Duration wait = const Duration(seconds: 12)}) async {
     lastRefusal = null;
-    _note('envoye : ${message.length > 700 ? message.substring(0, 700) : message}');
+    _note(
+        'envoye : ${message.length > 700 ? message.substring(0, 700) : message}');
     final c = _starting = Completer<StartOutcome>();
     send(message);
     try {
@@ -360,9 +404,15 @@ class PrinterClient extends ChangeNotifier {
   }
 
   /// Asks for the versions of the printer's modules: harmless, and it shows that commands are accepted. Null if it says nothing.
-  Future<Map<String, dynamic>?> queryVersion({Duration wait = const Duration(seconds: 6)}) async {
+  Future<Map<String, dynamic>?> queryVersion(
+      {Duration wait = const Duration(seconds: 6)}) async {
     final c = _versionWait = Completer<Map<String, dynamic>?>();
-    send(jsonEncode({'info': {'sequence_id': '${DateTime.now().millisecondsSinceEpoch % 100000}', 'command': 'get_version'}}));
+    send(jsonEncode({
+      'info': {
+        'sequence_id': '${DateTime.now().millisecondsSinceEpoch % 100000}',
+        'command': 'get_version'
+      }
+    }));
     try {
       return await c.future.timeout(wait);
     } on TimeoutException {
@@ -384,9 +434,15 @@ class PrinterClient extends ChangeNotifier {
     }));
   }
 
-  void pause() => send(jsonEncode({'print': {'sequence_id': '1', 'command': 'pause', 'param': ''}}));
-  void resume() => send(jsonEncode({'print': {'sequence_id': '1', 'command': 'resume', 'param': ''}}));
-  void stop() => send(jsonEncode({'print': {'sequence_id': '1', 'command': 'stop', 'param': ''}}));
+  void pause() => send(jsonEncode({
+        'print': {'sequence_id': '1', 'command': 'pause', 'param': ''}
+      }));
+  void resume() => send(jsonEncode({
+        'print': {'sequence_id': '1', 'command': 'resume', 'param': ''}
+      }));
+  void stop() => send(jsonEncode({
+        'print': {'sequence_id': '1', 'command': 'stop', 'param': ''}
+      }));
 
   /// Leaves the printer (the details stay saved).
   Future<void> disconnect() async {

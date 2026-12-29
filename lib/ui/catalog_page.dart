@@ -161,8 +161,7 @@ class _CatalogPageState extends State<CatalogPage> {
       children: [
         if (v != null) Text(v.title, style: text.titleLarge),
         if (v != null) Text(v.hint),
-        if (v != null)
-          CatDiagram(variant: v.id, field: _fields.first.key),
+        if (v != null) CatDiagram(variant: v.id, field: _fields.first.key),
         if (_springs) ...[
           CatDiagram(variant: 'spring', field: 'outer'),
           const SizedBox(height: 8),
@@ -230,16 +229,19 @@ class _CatalogPageState extends State<CatalogPage> {
     return ListView(padding: const EdgeInsets.all(16), children: [
       Text('Votre ressort', style: text.titleLarge),
       const SizedBox(height: 8),
-      row('Fil', '${_n(s.wire)} mm${std != null && (std - s.wire).abs() > 0.004 ? '   (standard ${_n(std)})' : ''}'),
+      row('Fil',
+          '${_n(s.wire)} mm${std != null && (std - s.wire).abs() > 0.004 ? '   (standard ${_n(std)})' : ''}'),
       row('Diametre exterieur', '${_n(s.outer)} mm'),
       row('Diametre interieur', '${_n(s.innerDia)} mm'),
       row('Diametre moyen', '${_n(s.meanDia)} mm'),
       row('Longueur libre', '${_n(s.freeLength)} mm'),
-      row('Spires', '${_n(s.coils, s.coils == s.coils.roundToDouble() ? 0 : 1)}'),
+      row('Spires',
+          '${_n(s.coils, s.coils == s.coils.roundToDouble() ? 0 : 1)}'),
       if (problem != null)
         Card(
           color: Theme.of(context).colorScheme.errorContainer,
-          child: Padding(padding: const EdgeInsets.all(12), child: Text(problem)),
+          child:
+              Padding(padding: const EdgeInsets.all(12), child: Text(problem)),
         )
       else ...[
         const Divider(),
@@ -252,7 +254,8 @@ class _CatalogPageState extends State<CatalogPage> {
         if (s.index < 4 || s.index > 12)
           const Padding(
             padding: EdgeInsets.only(top: 8),
-            child: Text('Indice hors de 4 a 12 : ressort difficile a fabriquer.'),
+            child:
+                Text('Indice hors de 4 a 12 : ressort difficile a fabriquer.'),
           ),
         const Padding(
           padding: EdgeInsets.only(top: 8),

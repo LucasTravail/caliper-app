@@ -6,6 +6,9 @@ import 'package:caliper_app/ai/cad_client.dart';
 import 'package:caliper_app/models/box_project.dart';
 import 'package:caliper_app/models/cad_files.dart';
 import 'package:caliper_app/models/gear.dart' show GearMesh, writeBinaryStl;
+import 'package:caliper_app/printer/printer_client.dart';
+import 'package:caliper_app/ui/print_page.dart';
+import 'package:caliper_app/ui/gear_widgets.dart' show GearViewer;
 import 'package:caliper_app/ui/cad_page.dart';
 import 'package:caliper_app/ui/ref_diagram.dart';
 import 'package:flutter/material.dart';
@@ -17,7 +20,7 @@ import 'package:http/testing.dart';
 
 Uint8List _cubeStl() => writeBinaryStl(GearMesh(Float32List.fromList([0, 0, 0, 10, 0, 0, 0, 10, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0])));
 
-String _okBody({String message = 'Un cube.', String? title}) => jsonEncode({
+String _okBody({String message = 'Un cube.', String? title, Uint8List? stl, List<Map>? parts}) => jsonEncode({
       'message': message,
       if (title != null) 'title': title,
       'code': 'import cadquery as cq\nresult = cq.Workplane().box(10,10,10)',
@@ -25,7 +28,8 @@ String _okBody({String message = 'Un cube.', String? title}) => jsonEncode({
       'volume': 1000.0,
       'bbox': [10.0, 10.0, 10.0],
       'solids': 1,
-      'stl_b64': base64Encode(_cubeStl()),
+      'stl_b64': base64Encode(stl ?? _cubeStl()),
+      if (parts != null) 'parts': parts,
       'step_b64': base64Encode(utf8.encode('ISO-10303-21;')),
     });
 
@@ -103,9 +107,15 @@ void main() {
     await tester.tap(find.byIcon(Icons.send));
     await tester.pumpAndSettle();
     expect(find.text('Cube 1'), findsOneWidget);
+    expect(find.textContaining('10.0 x 10.0 x 0.0 mm'), findsOneWidget); // the size, over the view
+    await tester.tap(find.byTooltip('Exporter'));
+    await tester.pumpAndSettle();
     expect(find.text('STEP'), findsOneWidget);
     expect(find.text('STL'), findsOneWidget);
-    expect(find.text('Mesurer'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 300)); // closes the menu
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Mesurer'), findsOneWidget);
+    expect(find.byTooltip('Plein ecran'), findsOneWidget);
     expect(bodies.first.containsKey('code'), isFalse);
 
     await tester.enterText(find.byType(TextField), 'plus grand');
@@ -128,12 +138,264 @@ void main() {
     await tester.enterText(find.byType(TextField), 'un cube de 10');
     await tester.tap(find.byIcon(Icons.send));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Choisir des faces'));
+    await tester.tap(find.byTooltip('Choisir des faces'));
     await tester.pumpAndSettle();
     tester.view.viewInsets = const FakeViewPadding(bottom: 1100);
     await tester.enterText(find.byType(TextField), List.filled(30, 'une ligne de texte').join('\n'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the tools of the view: measure mode, full screen and back', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'cad_server_url': 'https://cao.exemple.fr', 'cad_server_token': 'tok'});
+    final c = MockClient((req) async => http.Response(_okBody(message: 'Cube'), 200, headers: {'content-type': 'application/json; charset=utf-8'}));
+    await tester.pumpWidget(MaterialApp(theme: ThemeData.dark(), home: CadPage(network: c)));
+    await tester.enterText(find.byType(TextField), 'un cube de 10');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Arete'), findsNothing);
+    await tester.tap(find.byTooltip('Mesurer'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Arete'), findsOneWidget); // the measure tools, at the bottom of the view
+    expect(find.byTooltip('Face'), findsOneWidget);
+    expect(find.textContaining('Touchez une face'), findsOneWidget); // a face by default
+    await tester.tap(find.byTooltip('Arete'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Touchez une arete'), findsOneWidget);
+    await tester.tap(find.byTooltip('Aire'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('noter sa surface'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Plein ecran'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing); // the chat is hidden
+    expect(find.byTooltip('Face'), findsOneWidget); // the tools stay
+    await tester.tap(find.byTooltip('Quitter le plein ecran'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    // one tool at a time: the section stops the measure, the measure stops the section
+    await tester.tap(find.byTooltip('Couper'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Arete'), findsNothing);
+    expect(tester.widget<GearViewer>(find.byType(GearViewer)).cut, isNotNull);
+    await tester.tap(find.byTooltip('Mesurer'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Arete'), findsOneWidget);
+    expect(tester.widget<GearViewer>(find.byType(GearViewer)).cut, isNull);
+  });
+
+  testWidgets('several pieces: each its colour, and the eye shows or hides each one', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'cad_server_url': 'https://cao.exemple.fr', 'cad_server_token': 'tok'});
+    final two = writeBinaryStl(GearMesh(Float32List.fromList([
+      0, 0, 0, 10, 0, 0, 0, 10, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0,
+      30, 0, 0, 40, 0, 0, 30, 10, 0,
+    ])));
+    final c = MockClient((req) async => http.Response(_okBody(message: 'Deux pieces', stl: two), 200, headers: {'content-type': 'application/json; charset=utf-8'}));
+    await tester.pumpWidget(MaterialApp(theme: ThemeData.dark(), home: CadPage(network: c)));
+    await tester.enterText(find.byType(TextField), 'deux pieces');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+    final viewer = tester.widget<GearViewer>(find.byType(GearViewer));
+    expect(viewer.partOf!.toList(), [0, 0, 1]);
+    expect(viewer.partColors.length, greaterThan(1));
+    expect(find.text('Piece 1'), findsNothing);
+    await tester.tap(find.byTooltip('Pieces'));
+    await tester.pumpAndSettle();
+    expect(find.text('Piece 1'), findsOneWidget);
+    expect(find.text('Piece 2'), findsOneWidget);
+    await tester.tap(find.text('Piece 2'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<GearViewer>(find.byType(GearViewer)).hiddenParts, {1});
+    await tester.tap(find.text('Piece 2'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<GearViewer>(find.byType(GearViewer)).hiddenParts, isEmpty);
+  });
+
+  testWidgets('the pieces named by the assistant: their names in the eye, kept with the project; the eye and the cut make the view taller', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'cad_server_url': 'https://cao.exemple.fr', 'cad_server_token': 'tok'});
+    tester.view.physicalSize = const Size(1080, 2640);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final two = writeBinaryStl(GearMesh(Float32List.fromList([
+      0, 0, 0, 10, 0, 0, 0, 10, 0,
+      0, 0, 5, 10, 0, 5, 0, 10, 5, // touches nothing but is named with the first
+      30, 0, 0, 40, 0, 0, 30, 10, 0,
+    ])));
+    final c = MockClient((req) async => http.Response(
+        _okBody(message: 'Boitier et carte', stl: two, parts: [
+          {'name': 'Boitier', 'tris': 2},
+          {'name': 'PCB', 'tris': 1}
+        ]),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'}));
+    await tester.pumpWidget(MaterialApp(theme: ThemeData.dark(), home: CadPage(network: c)));
+    await tester.enterText(find.byType(TextField), 'un boitier pour une carte');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+    expect(tester.widget<GearViewer>(find.byType(GearViewer)).partOf!.toList(), [0, 0, 1]); // as named, not as found
+    double viewH() => tester.getSize(find.byType(GearViewer)).height;
+    final small = viewH();
+    await tester.tap(find.byTooltip('Pieces'));
+    await tester.pumpAndSettle();
+    expect(find.text('Boitier'), findsOneWidget);
+    expect(find.text('PCB'), findsOneWidget);
+    expect(viewH(), greaterThan(small + 50)); // the eye opens the view, like the other tools
+    await tester.tap(find.byTooltip('Pieces'));
+    await tester.pumpAndSettle();
+    expect(viewH(), closeTo(small, 1));
+
+    await tester.tap(find.byTooltip('Couper'));
+    await tester.pumpAndSettle();
+    expect(viewH(), greaterThan(small + 50));
+    List<double> cut() => tester.widget<GearViewer>(find.byType(GearViewer)).cut!;
+    expect(cut(), [0, 0, 1, 2.5]); // Z first, in the middle: what is above z = 2.5 is cut away
+    await tester.tap(find.text('X'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Inverser'));
+    await tester.pumpAndSettle();
+    expect(cut(), [-1, 0, 0, -20]); // X in the middle, the other side kept
+    // Face: no cut until a face is touched, then parallel to it
+    await tester.tap(find.text('Face'));
+    await tester.pumpAndSettle();
+    expect(find.text('Touchez la face a suivre.'), findsOneWidget);
+    expect(tester.widget<GearViewer>(find.byType(GearViewer)).cut, isNull);
+    tester.widget<GearViewer>(find.byType(GearViewer)).onTriangleTap!(0); // the face z = 0, facing +Z
+    await tester.pumpAndSettle();
+    final f = cut();
+    expect(f[2].abs(), closeTo(1, 1e-6));
+    expect(f[3] / f[2], closeTo(2.5, 1e-6)); // the plane z = 2.5
+    expect(find.text('Touchez la face a suivre.'), findsNothing);
+    await tester.tap(find.byTooltip('Couper'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<GearViewer>(find.byType(GearViewer)).cut, isNull);
+
+    final saved = (await BoxProjectStore.load()).single;
+    expect(saved.partNames, ['Boitier', 'PCB']);
+    expect(saved.partTris, [2, 1]);
+    expect(BoxProject.fromJson(saved.toJson()).partNames, ['Boitier', 'PCB']);
+  });
+
+  test('the real object: marked in the pieces, its code sent back until the part exists', () async {
+    final r = CadResult.fromJson({
+      'message': '',
+      'ref_code': 'carte = 1',
+      'parts': [
+        {'name': 'Boitier', 'tris': 2},
+        {'name': 'PCB', 'tris': 1, 'ref': true}
+      ]
+    });
+    expect(r.partRef, [false, true]);
+    expect(r.refCode, 'carte = 1');
+    final bodies = <Map>[];
+    final c = MockClient((req) async {
+      bodies.add(jsonDecode(req.body) as Map);
+      return http.Response(_okBody(), 200);
+    });
+    final m = [
+      {'role': 'user', 'content': 'a'}
+    ];
+    await CadClient.design(url: 'x', token: 't', messages: m, refCode: 'carte = 1', client: c);
+    await CadClient.design(url: 'x', token: 't', messages: m, code: 'result = 1', refCode: 'carte = 1', client: c);
+    expect(bodies[0]['ref_code'], 'carte = 1');
+    expect(bodies[1].containsKey('ref_code'), isFalse);
+    final p = BoxProject.fromJson(BoxProject(id: 'a', name: 'b', updatedAt: DateTime(2026), partRef: const [false, true]).toJson());
+    expect(p.partRef, [false, true]);
+  });
+
+  test('the colours of the elements become runs of triangles', () {
+    expect(
+        colorRuns([
+          {'name': 'PCB', 'tris': 5, 'colors': [{'tris': 3, 'color': '#1E6B35'}, {'tris': 2, 'color': null}]},
+          {'name': 'Boitier', 'tris': 4, 'colors': []},
+        ]),
+        [3, 0xFF1E6B35, 2, 0, 4, 0]);
+    expect(colorRuns([{'name': 'A', 'tris': 4}]), isEmpty); // no colour at all
+  });
+
+  testWidgets('the colours given by the assistant are drawn and kept with the project', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'cad_server_url': 'https://cao.exemple.fr', 'cad_server_token': 'tok'});
+    final three = writeBinaryStl(GearMesh(Float32List.fromList([
+      0, 0, 0, 10, 0, 0, 0, 10, 0,
+      0, 0, 5, 10, 0, 5, 0, 10, 5,
+      30, 0, 0, 40, 0, 0, 30, 10, 0,
+    ])));
+    final c = MockClient((req) async => http.Response(
+        _okBody(message: 'Carte', stl: three, parts: [
+          {'name': 'PCB', 'tris': 2, 'colors': [{'tris': 1, 'color': '#1E6B35'}, {'tris': 1, 'color': '#202020'}]},
+          {'name': 'Boitier', 'tris': 1, 'colors': [{'tris': 1, 'color': null}]}
+        ]),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'}));
+    await tester.pumpWidget(MaterialApp(theme: ThemeData.dark(), home: CadPage(network: c)));
+    await tester.enterText(find.byType(TextField), 'une carte');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+    expect(tester.widget<GearViewer>(find.byType(GearViewer)).colors!.toList(), [0xFF1E6B35, 0xFF202020, 0]);
+    final saved = (await BoxProjectStore.load()).single;
+    expect(BoxProject.fromJson(saved.toJson()).colors, [1, 0xFF1E6B35, 1, 0xFF202020, 1, 0]);
+  });
+
+  testWidgets('the title comes when the assistant knows what the object is, and not after the user renamed it', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'cad_server_url': 'https://cao.exemple.fr', 'cad_server_token': 'tok'});
+    var n = 0;
+    final c = MockClient((req) async {
+      n++;
+      return http.Response(_okBody(message: 'ok', title: n == 1 ? null : 'Boitier ESP32'), 200,
+          headers: {'content-type': 'application/json; charset=utf-8'});
+    });
+    await tester.pumpWidget(MaterialApp(theme: ThemeData.dark(), home: CadPage(network: c)));
+    await tester.enterText(find.byType(TextField), 'bonjour');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'un boitier pour ESP32');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+    expect(find.text('Boitier ESP32'), findsOneWidget);
+  });
+
+  testWidgets('the part can be printed from its page: each piece, without the real object', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'cad_server_url': 'https://cao.exemple.fr', 'cad_server_token': 'tok'});
+    tester.view.physicalSize = const Size(1080, 2640);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final three = writeBinaryStl(GearMesh(Float32List.fromList([
+      0, 0, 0, 10, 0, 0, 0, 10, 0,
+      0, 0, 5, 10, 0, 5, 0, 10, 5,
+      30, 0, 0, 40, 0, 0, 30, 10, 0,
+      60, 0, 0, 70, 0, 0, 60, 10, 0,
+    ])));
+    final c = MockClient((req) async => http.Response(
+        _okBody(message: 'Boitier', stl: three, parts: [
+          {'name': 'Boitier', 'tris': 2},
+          {'name': 'Couvercle', 'tris': 1},
+          {'name': 'Carte', 'tris': 1, 'ref': true},
+        ]),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'}));
+    final printer = PrinterClient();
+    addTearDown(printer.dispose);
+    await tester.pumpWidget(MaterialApp(theme: ThemeData.dark(), home: CadPage(network: c, printer: printer)));
+    expect(find.byTooltip('Imprimer'), findsNothing); // nothing to print yet
+    await tester.enterText(find.byType(TextField), 'un boitier pour une carte');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Imprimer'));
+    await tester.pumpAndSettle();
+    final page = tester.widget<PrintPage>(find.byType(PrintPage));
+    expect(page.parts.map((p) => p.name), ['Boitier', 'Couvercle']);
+    expect(page.parts.map((p) => p.tris.length), [18, 9]);
+    expect(page.parts[1].tris[0], 30);
+  });
+
+  testWidgets('one piece: no eye', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'cad_server_url': 'https://cao.exemple.fr', 'cad_server_token': 'tok'});
+    final c = MockClient((req) async => http.Response(_okBody(), 200, headers: {'content-type': 'application/json; charset=utf-8'}));
+    await tester.pumpWidget(MaterialApp(theme: ThemeData.dark(), home: CadPage(network: c)));
+    await tester.enterText(find.byType(TextField), 'un cube');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Pieces'), findsNothing);
   });
 
   testWidgets('without a server saved, the settings open first', (tester) async {
@@ -170,7 +432,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('un cube de 10'), findsOneWidget);
     expect(find.text('Cube fait'), findsOneWidget);
-    expect(find.text('STEP'), findsOneWidget);
+    expect(find.byTooltip('Exporter'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'plus grand');
     await tester.tap(find.byIcon(Icons.send));
     await tester.pumpAndSettle();
@@ -180,6 +442,17 @@ void main() {
     expect(again.length, 1); // the same project, not a second one
     expect(again.first.log.length, 4);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a project opened from the library shows the end of its chat', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'cad_server_url': 'https://cao.exemple.fr', 'cad_server_token': 'tok'});
+    final p = BoxProject(id: 'long', name: 'Long', updatedAt: DateTime(2026), model: 'cad', log: [
+      for (var i = 0; i < 30; i++) {'u': i.isEven, 't': 'Message numero $i\n\navec plusieurs lignes\npour remplir'}
+    ]);
+    await tester.pumpWidget(MaterialApp(theme: ThemeData.dark(), home: CadPage(project: p)));
+    await tester.pumpAndSettle();
+    expect(find.text('Message numero 29\n\navec plusieurs lignes\npour remplir'), findsOneWidget);
+    expect(find.text('Message numero 0\n\navec plusieurs lignes\npour remplir'), findsNothing);
   });
 
   testWidgets('the piece is deleted from its page, after a confirmation', (tester) async {
@@ -279,7 +552,7 @@ void main() {
     expect(msgs[1]['content'], contains('Questions posees'));
     expect(find.text('Equerre faite'), findsOneWidget);
     expect(find.textContaining('A. Diametre de la tige'), findsOneWidget); // the bubble with the answers, the card is gone
-    expect(find.text('STEP'), findsOneWidget);
+    expect(find.byTooltip('Exporter'), findsOneWidget);
     expect((await BoxProjectStore.load()).length, 1);
     expect(tester.takeException(), isNull);
   });

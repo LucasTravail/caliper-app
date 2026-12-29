@@ -10,3 +10,5 @@ start-hidden.vbs
 start.ps1
 docker-compose.yml
 Caddyfile
+.venv/
+result.json

@@ -6,7 +6,12 @@ import 'package:speech_to_text/speech_to_text.dart';
 /// Dictation into a text field, in French, that keeps listening through silences and recogniser restarts (the phone's recogniser
 /// stops by itself) until the user closes the microphone. The field shows the end of what is being said.
 class Dictation {
-  Dictation({required this.controller, required this.scroll, required this.isMounted, required this.onChange, required this.onError});
+  Dictation(
+      {required this.controller,
+      required this.scroll,
+      required this.isMounted,
+      required this.onChange,
+      required this.onError});
 
   final TextEditingController controller;
   final ScrollController scroll;
@@ -54,7 +59,8 @@ class Dictation {
       await _start();
       _watch?.cancel();
       _watch = Timer.periodic(const Duration(milliseconds: 700), (_) {
-        if (_want && isMounted() && !_restarting && !_speech.isListening) _restart();
+        if (_want && isMounted() && !_restarting && !_speech.isListening)
+          _restart();
       });
     } catch (_) {
       _want = false;
@@ -64,7 +70,8 @@ class Dictation {
     }
   }
 
-  bool _retryable(String m) => m.contains('no_match') || m.contains('timeout') || m.contains('busy');
+  bool _retryable(String m) =>
+      m.contains('no_match') || m.contains('timeout') || m.contains('busy');
 
   Future<void> _restart() async {
     if (_restarting || !_want || !isMounted()) return;
@@ -92,17 +99,24 @@ class Dictation {
     return _speech.listen(
       listenFor: const Duration(minutes: 30),
       pauseFor: const Duration(minutes: 30),
-      listenOptions: SpeechListenOptions(partialResults: true, localeId: 'fr_FR', cancelOnError: false, listenMode: ListenMode.dictation),
+      listenOptions: SpeechListenOptions(
+          partialResults: true,
+          localeId: 'fr_FR',
+          cancelOnError: false,
+          listenMode: ListenMode.dictation),
       onResult: (r) {
         if (!isMounted() || !_want || session != _session) return;
         final w = r.recognizedWords.trim();
         if (w.isEmpty) return;
-        if (_last.isNotEmpty && _last.split(' ').first.toLowerCase() != w.split(' ').first.toLowerCase()) {
+        if (_last.isNotEmpty &&
+            _last.split(' ').first.toLowerCase() !=
+                w.split(' ').first.toLowerCase()) {
           _base = _base.isEmpty ? _last : '$_base $_last';
         }
         _last = w;
         controller.text = _base.isEmpty ? w : '$_base $w';
-        controller.selection = TextSelection.collapsed(offset: controller.text.length);
+        controller.selection =
+            TextSelection.collapsed(offset: controller.text.length);
         onChange();
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (scroll.hasClients) scroll.jumpTo(scroll.position.maxScrollExtent);

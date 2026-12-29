@@ -5,7 +5,10 @@ import 'package:flutter/material.dart';
 /// Small drawings for the measures of seals, belts and springs: the part in grey, the dimension asked in blue.
 class CatDiagram extends StatelessWidget {
   const CatDiagram(
-      {super.key, required this.variant, required this.field, this.letter = ''});
+      {super.key,
+      required this.variant,
+      required this.field,
+      this.letter = ''});
 
   /// `oring`, `lip`, `toothed`, `vbelt`, `polyv` or `spring`.
   final String variant;
@@ -29,7 +32,8 @@ class CatDiagram extends StatelessWidget {
 }
 
 class _Painter extends CustomPainter {
-  _Painter(this.variant, this.field, this.letter, this.hi, this.grey, this.fill);
+  _Painter(
+      this.variant, this.field, this.letter, this.hi, this.grey, this.fill);
 
   final String variant, field, letter;
   final Color hi, grey, fill;
@@ -69,7 +73,8 @@ class _Painter extends CustomPainter {
       )..layout();
       final m = (a + b) / 2;
       final vertical = (a.dx - b.dx).abs() < (a.dy - b.dy).abs();
-      tp.paint(c, vertical ? m + const Offset(8, -10) : m + const Offset(-6, -28));
+      tp.paint(
+          c, vertical ? m + const Offset(8, -10) : m + const Offset(-6, -28));
     }
   }
 
@@ -80,7 +85,8 @@ class _Painter extends CustomPainter {
       case 'oring':
         final ro = h * 0.4, ri = h * 0.27;
         c.drawCircle(Offset(cx, cy), ro, _body);
-        c.drawCircle(Offset(cx, cy), ri, Paint()..color = const Color(0x00000000));
+        c.drawCircle(
+            Offset(cx, cy), ri, Paint()..color = const Color(0x00000000));
         c.drawCircle(Offset(cx, cy), ro, _shape);
         c.drawCircle(Offset(cx, cy), ri, _shape);
         if (field == 'id') _dim(c, Offset(cx - ri, cy), Offset(cx + ri, cy));
@@ -100,7 +106,8 @@ class _Painter extends CustomPainter {
         if (field == 'B') _dim(c, Offset(x0, y1 + 0), Offset(x1, y1 + 0));
       case 'toothed':
         if (field == 'width') {
-          final r = Rect.fromCenter(center: Offset(cx, cy), width: 140, height: 70);
+          final r =
+              Rect.fromCenter(center: Offset(cx, cy), width: 140, height: 70);
           c.drawRect(r, _body);
           c.drawRect(r, _shape);
           _dim(c, Offset(cx + 90, cy - 35), Offset(cx + 90, cy + 35));
@@ -136,8 +143,10 @@ class _Painter extends CustomPainter {
           ..close();
         c.drawPath(p, _body);
         c.drawPath(p, _shape);
-        if (field == 'width') _dim(c, Offset(cx - tw, top - 8), Offset(cx + tw, top - 8));
-        if (field == 'height') _dim(c, Offset(cx + tw + 14, top), Offset(cx + tw + 14, bot));
+        if (field == 'width')
+          _dim(c, Offset(cx - tw, top - 8), Offset(cx + tw, top - 8));
+        if (field == 'height')
+          _dim(c, Offset(cx + tw + 14, top), Offset(cx + tw + 14, bot));
       case 'polyv':
         final top = h * 0.3, y = h * 0.7, n = 8, rw = 18.0;
         final x0 = cx - n * rw / 2;
@@ -154,7 +163,8 @@ class _Painter extends CustomPainter {
         if (field == 'pitch') {
           _dim(c, Offset(x0 + rw / 2, y + 14), Offset(x0 + 5.5 * rw, y + 14));
         }
-        if (field == 'height') _dim(c, Offset(x0 - 12, top), Offset(x0 - 12, y));
+        if (field == 'height')
+          _dim(c, Offset(x0 - 12, top), Offset(x0 - 12, y));
       case 'spring':
         final x0 = cx - 34, x1 = cx + 34, y0 = h * 0.12, y1 = h * 0.88;
         final p = Path()..moveTo(x0, y0);
@@ -165,9 +175,15 @@ class _Painter extends CustomPainter {
             ..lineTo(x1, ya + (yb - ya) * 0.5)
             ..lineTo(x0, yb);
         }
-        c.drawPath(p, Paint()..color = grey..style = PaintingStyle.stroke..strokeWidth = 4);
+        c.drawPath(
+            p,
+            Paint()
+              ..color = grey
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 4);
         if (field == 'outer') _dim(c, Offset(x0, y0 - 6), Offset(x1, y0 - 6));
-        if (field == 'length') _dim(c, Offset(x1 + 18, y0), Offset(x1 + 18, y1));
+        if (field == 'length')
+          _dim(c, Offset(x1 + 18, y0), Offset(x1 + 18, y1));
         if (field == 'wire') {
           final m = Offset(cx + 58, cy);
           c.drawCircle(m, 14, _body);

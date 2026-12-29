@@ -34,12 +34,18 @@ class FirmwareSource {
   final String repo;
   final http.Client _http;
 
-  static const _headers = {'Accept': 'application/vnd.github+json', 'User-Agent': 'linea-measure-app'};
+  static const _headers = {
+    'Accept': 'application/vnd.github+json',
+    'User-Agent': 'linea-measure-app'
+  };
 
   Future<dynamic> _json(String url) async {
-    final r = await _http.get(Uri.parse(url), headers: _headers).timeout(const Duration(seconds: 20));
+    final r = await _http
+        .get(Uri.parse(url), headers: _headers)
+        .timeout(const Duration(seconds: 20));
     if (r.statusCode == 404) return null;
-    if (r.statusCode != 200) throw FirmwareDownloadException('GitHub a repondu ${r.statusCode}.');
+    if (r.statusCode != 200)
+      throw FirmwareDownloadException('GitHub a repondu ${r.statusCode}.');
     return jsonDecode(utf8.decode(r.bodyBytes));
   }
 
@@ -47,45 +53,62 @@ class FirmwareSource {
   static String? pickBin(Iterable<String> names) {
     final bins = names
         .where((n) => n.toLowerCase().endsWith('.bin'))
-        .where((n) => !RegExp(r'c2|bootloader|partition|clip', caseSensitive: false).hasMatch(n))
+        .where((n) =>
+            !RegExp(r'c2|bootloader|partition|clip', caseSensitive: false)
+                .hasMatch(n))
         .toList()
       ..sort();
     return bins.isEmpty ? null : bins.last;
   }
 
   Future<Uint8List> _download(String url) async {
-    final r = await _http.get(Uri.parse(url), headers: {'User-Agent': 'linea-measure-app'}).timeout(const Duration(minutes: 2));
-    if (r.statusCode != 200) throw FirmwareDownloadException('Telechargement impossible (${r.statusCode}).');
+    final r = await _http.get(Uri.parse(url), headers: {
+      'User-Agent': 'linea-measure-app'
+    }).timeout(const Duration(minutes: 2));
+    if (r.statusCode != 200)
+      throw FirmwareDownloadException(
+          'Telechargement impossible (${r.statusCode}).');
     return r.bodyBytes;
   }
 
   /// The manifest the firmware publishes in this app's repository: always the same link, describes the latest version
   /// (file, size, CRC-32). The download is checked against it.
-  static const manifestUrl = 'https://raw.githubusercontent.com/LucasTravail/caliper-app/main/firmware/latest.json';
+  static const manifestUrl =
+      'https://raw.githubusercontent.com/LucasTravail/caliper-app/main/firmware/latest.json';
 
   Future<LatestFirmware?> _fromManifest() async {
-    final r = await _http.get(Uri.parse(manifestUrl), headers: {'User-Agent': 'linea-measure-app'}).timeout(const Duration(seconds: 20));
+    final r = await _http.get(Uri.parse(manifestUrl), headers: {
+      'User-Agent': 'linea-measure-app'
+    }).timeout(const Duration(seconds: 20));
     if (r.statusCode == 404) return null;
-    if (r.statusCode != 200) throw FirmwareDownloadException('GitHub a repondu ${r.statusCode}.');
+    if (r.statusCode != 200)
+      throw FirmwareDownloadException('GitHub a repondu ${r.statusCode}.');
     final m = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
     final bytes = await _download(m['url'] as String);
-    final size = (m['size'] as num?)?.toInt(), crc = (m['crc32'] as num?)?.toInt();
+    final size = (m['size'] as num?)?.toInt(),
+        crc = (m['crc32'] as num?)?.toInt();
     if (size != null && bytes.length != size) {
-      throw FirmwareDownloadException('Fichier incomplet (${bytes.length} octets au lieu de $size) : reessayez.');
+      throw FirmwareDownloadException(
+          'Fichier incomplet (${bytes.length} octets au lieu de $size) : reessayez.');
     }
     if (crc != null && crc32(bytes) != crc) {
-      throw FirmwareDownloadException('Le fichier telecharge est abime (controle CRC different) : reessayez.');
+      throw FirmwareDownloadException(
+          'Le fichier telecharge est abime (controle CRC different) : reessayez.');
     }
-    return LatestFirmware(m['file'] as String? ?? 'firmware.bin', 'version ${m['version']}', bytes);
+    return LatestFirmware(m['file'] as String? ?? 'firmware.bin',
+        'version ${m['version']}', bytes);
   }
 
   Future<LatestFirmware> fetchLatest() async {
     try {
       final fromManifest = await _fromManifest();
       if (fromManifest != null) return fromManifest;
-      final rel = await _json('https://api.github.com/repos/$repo/releases/latest');
+      final rel =
+          await _json('https://api.github.com/repos/$repo/releases/latest');
       if (rel is Map) {
-        final assets = [for (final a in (rel['assets'] as List? ?? const [])) a as Map];
+        final assets = [
+          for (final a in (rel['assets'] as List? ?? const [])) a as Map
+        ];
         final name = pickBin([for (final a in assets) a['name'] as String]);
         if (name != null) {
           final a = assets.firstWhere((a) => a['name'] == name);
@@ -94,7 +117,8 @@ class FirmwareSource {
           return LatestFirmware(name, 'release $tag', bytes);
         }
       }
-      final dir = await _json('https://api.github.com/repos/$repo/contents/firmware');
+      final dir =
+          await _json('https://api.github.com/repos/$repo/contents/firmware');
       if (dir is List) {
         final files = [for (final f in dir) f as Map];
         final name = pickBin([for (final f in files) f['name'] as String]);
@@ -107,7 +131,8 @@ class FirmwareSource {
     } on FirmwareDownloadException {
       rethrow;
     } catch (e) {
-      throw FirmwareDownloadException('Pas de connexion a GitHub (${e.runtimeType}). Verifiez internet.');
+      throw FirmwareDownloadException(
+          'Pas de connexion a GitHub (${e.runtimeType}). Verifiez internet.');
     }
     throw FirmwareDownloadException(
         'Aucun firmware publie sur GitHub : il faut mettre le .bin dans une release du depot $repo, ou dans son dossier firmware/.');

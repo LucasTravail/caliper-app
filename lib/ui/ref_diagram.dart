@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -14,7 +15,11 @@ class RefDiagram extends StatelessWidget {
       required this.mesh,
       required this.dim,
       this.letter = '',
-      this.height = 260});
+      this.height = 260,
+      this.colors});
+
+  /// The colour of each triangle of [mesh] (0: grey), as the assistant gave them.
+  final Uint32List? colors;
 
   final GearMesh mesh;
   final CadDim dim;
@@ -34,7 +39,7 @@ class RefDiagram extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
-    final (yaw, pitch) = viewOf(dim.view);
+    final (yaw, pitch) = clearView(mesh, dim);
     final box = _box(mesh);
     // the camera goes to the dimension: centred on it, closer for a small one (the whole object stays in view for a long one)
     final a = dim.a, b = dim.b;
@@ -52,20 +57,115 @@ class RefDiagram extends StatelessWidget {
       for (var q = 0; q < 3; q++)
         (box[q] + box[q + 3]) / 2 * (1 - t) + (a[q] + b[q]) / 2 * t
     ];
-    return GearViewer(
-      mesh: mesh,
-      height: height,
-      yaw: yaw,
-      pitch: pitch,
-      zoom: zoom,
-      focus: focus,
-      animate: true,
-      smooth: true,
-      fullscreenButton: false,
-      color: const Color(0xFFB4BEC9),
-      overlay: (canvas, size, project) =>
-          paintDimension(canvas, project, dim, box, letter, accent),
-    );
+    // as tall as the room it is given (a measure step fills the screen), else [height]
+    return LayoutBuilder(
+        builder: (context, room) => GearViewer(
+              mesh: mesh,
+              height: room.hasBoundedHeight ? room.maxHeight : height,
+              colors: colors,
+              yaw: yaw,
+              pitch: pitch,
+              zoom: zoom,
+              focus: focus,
+              animate: true,
+              smooth: true,
+              fullscreenButton: false,
+              color: const Color(0xFFB4BEC9),
+              overlay: (canvas, size, project) =>
+                  paintDimension(canvas, project, dim, box, letter, accent),
+            ));
+  }
+
+  static final _views = Expando<(double, double)>();
+
+  /// The point of view of [dim]: one from which its two measured points are not hidden by the object (a dimension under the board is
+  /// seen from below), the dimension not seen end on, and as near as possible to the view the assistant asked for. Not a strict rule:
+  /// with no view showing both points, the one showing the most.
+  static (double, double) clearView(GearMesh mesh, CadDim dim) =>
+      _views[dim] ??= _clearView(mesh, dim);
+
+  static (double, double) _clearView(GearMesh mesh, CadDim dim) {
+    final wanted = viewOf(dim.view);
+    final v = mesh.tris, n = mesh.count;
+    if (n == 0) return wanted;
+    final box = _box(mesh);
+    final size = math.sqrt(math.pow(box[3] - box[0], 2) +
+        math.pow(box[4] - box[1], 2) +
+        math.pow(box[5] - box[2], 2));
+    final a = dim.a, b = dim.b;
+    final ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    final ul = math.sqrt(ux * ux + uy * uy + uz * uz);
+    // towards the viewer, for a yaw and a pitch of the viewer
+    (double, double, double) toward(double yaw, double pitch) => (
+          -math.sin(pitch) * math.sin(yaw),
+          -math.sin(pitch) * math.cos(yaw),
+          math.cos(pitch)
+        );
+    final eps = math.max(size * 0.004, 0.02);
+    // is the point seen from that side: no triangle between it and the viewer (Moller-Trumbore, a little off the surface)
+    bool seen(List<double> p, (double, double, double) d) {
+      final (dx, dy, dz) = d;
+      final ox = p[0] + dx * eps, oy = p[1] + dy * eps, oz = p[2] + dz * eps;
+      for (var t = 0; t < n; t++) {
+        final o = t * 9;
+        final e1x = v[o + 3] - v[o],
+            e1y = v[o + 4] - v[o + 1],
+            e1z = v[o + 5] - v[o + 2];
+        final e2x = v[o + 6] - v[o],
+            e2y = v[o + 7] - v[o + 1],
+            e2z = v[o + 8] - v[o + 2];
+        final px = dy * e2z - dz * e2y,
+            py = dz * e2x - dx * e2z,
+            pz = dx * e2y - dy * e2x;
+        final det = e1x * px + e1y * py + e1z * pz;
+        if (det.abs() < 1e-12) continue;
+        final inv = 1 / det;
+        final sx = ox - v[o], sy = oy - v[o + 1], sz = oz - v[o + 2];
+        final uu = (sx * px + sy * py + sz * pz) * inv;
+        if (uu < 0 || uu > 1) continue;
+        final qx = sy * e1z - sz * e1y,
+            qy = sz * e1x - sx * e1z,
+            qz = sx * e1y - sy * e1x;
+        final vv = (dx * qx + dy * qy + dz * qz) * inv;
+        if (vv < 0 || uu + vv > 1) continue;
+        if ((e2x * qx + e2y * qy + e2z * qz) * inv > 0) return false;
+      }
+      return true;
+    }
+
+    final (wx, wy, wz) = toward(wanted.$1, wanted.$2);
+    var best = wanted;
+    var bestScore = -double.infinity;
+    // never square to a face (see [viewOf]); a pitch past pi/2 looks from below
+    for (final pitch in const [0.42, 0.8, 1.22, 1.92, 2.34, 2.72]) {
+      for (var k = 0; k < 16; k++) {
+        final yaw = 0.12 + k * math.pi / 8;
+        final d = toward(yaw, pitch);
+        final (dx, dy, dz) = d;
+        // the dimension seen end on is useless: the length it shows on the screen
+        final along = ul < 1e-9 ? 0.0 : (ux * dx + uy * dy + uz * dz) / ul;
+        final shown = math.sqrt(math.max(0.0, 1 - along * along));
+        var score = 1.5 * shown + 0.4 * (dx * wx + dy * wy + dz * wz);
+        if (dz > 0) score += 0.1; // from above, when it changes nothing
+        if (score + 4 <= bestScore)
+          continue; // even with both points seen it would lose
+        score += (seen(a, d) ? 2 : 0) + (seen(b, d) ? 2 : 0);
+        if (score > bestScore) {
+          bestScore = score;
+          best = (yaw, pitch);
+        }
+      }
+    }
+    // the view asked for, when it is as good: the assistant chose it
+    final d = toward(wanted.$1, wanted.$2);
+    final (dx, dy, dz) = d;
+    final along = ul < 1e-9 ? 0.0 : (ux * dx + uy * dy + uz * dz) / ul;
+    final mine = 1.5 * math.sqrt(math.max(0.0, 1 - along * along)) +
+        0.4 +
+        (dz > 0 ? 0.1 : 0) +
+        (seen(a, d) ? 2 : 0) +
+        (seen(b, d) ? 2 : 0);
+    return mine >= bestScore - 0.25 ? wanted : best;
   }
 
   /// The bounding box of the model: [xmin, ymin, zmin, xmax, ymax, zmax].

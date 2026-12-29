@@ -44,8 +44,10 @@ class _PlatePageState extends State<PlatePage> {
   String? _error;
   Map<String, double> _values = {}; // the raw measures, by letter
   List<String> _missing = [];
-  Set<int> _sizeSame = {}; // groups of holes of the same size (indices in Plate.sizeGroups): diameter measured once
-  int _sameLevel = 0; // 0 = every hole measured, 1 = same diameter, 2 = identical holes
+  Set<int> _sizeSame =
+      {}; // groups of holes of the same size (indices in Plate.sizeGroups): diameter measured once
+  int _sameLevel =
+      0; // 0 = every hole measured, 1 = same diameter, 2 = identical holes
   Set<int> _same =
       {}; // groups of identical holes (indices in Plate.similarGroups) measured only once
   double _roundStep = 0.1; // rounding of the measures in mm, 0 = exact
@@ -71,11 +73,8 @@ class _PlatePageState extends State<PlatePage> {
   }
 
   /// The list of measures for [plate] with the options chosen (identical holes, thickness).
-  PlatePlan _planOf(Plate plate) =>
-      PlatePlan.of(plate,
-          sameGroups: _same,
-          sizeGroups: _sizeSame,
-          withThickness: _withThickness);
+  PlatePlan _planOf(Plate plate) => PlatePlan.of(plate,
+      sameGroups: _same, sizeGroups: _sizeSame, withThickness: _withThickness);
 
   void _setThickness(bool on) {
     setState(() {
@@ -258,8 +257,8 @@ class _PlatePageState extends State<PlatePage> {
       setState(() {
         _analysis = analysis;
         _same = {};
-      _sizeSame = {};
-      _sameLevel = 0;
+        _sizeSame = {};
+        _sameLevel = 0;
         _withThickness = false;
         _aiPlate = analysis.plate;
         _edited = false;
@@ -645,7 +644,8 @@ class _PlatePageState extends State<PlatePage> {
         ? _plateMesh(plan, eff, thickness)
         : null;
     String n(double v) => v.toStringAsFixed(2);
-    final aligned = problems.isEmpty ? plan.alignments(eff) : const <HoleAlignment>[];
+    final aligned =
+        problems.isEmpty ? plan.alignments(eff) : const <HoleAlignment>[];
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -761,7 +761,8 @@ class _PlatePageState extends State<PlatePage> {
             OutlinedButton.icon(
               onPressed: () => shareBytes('$_fileBase.stl',
                   writeBinaryStl(mesh, header: _fileBase), 'model/stl',
-                  text: 'Plaque en 3D generee avec l\'application Linea Measure.'),
+                  text:
+                      'Plaque en 3D generee avec l\'application Linea Measure.'),
               icon: const Icon(Icons.view_in_ar),
               label: const Text('Envoyer le 3D (STL)'),
             ),

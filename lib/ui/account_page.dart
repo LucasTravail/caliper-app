@@ -98,13 +98,17 @@ class AccountPage extends StatelessWidget {
               ToolIcon(ToolKind.printer, size: 34, color: c.primary),
               const SizedBox(width: 12),
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Bambu Lab ${p.model.label}', style: text.titleMedium),
-                  Text(p.ip, style: text.bodySmall),
-                ]),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Bambu Lab ${p.model.label}',
+                          style: text.titleMedium),
+                      Text(p.ip, style: text.bodySmall),
+                    ]),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
                   color: color.withValues(alpha: 0.18),
                   borderRadius: BorderRadius.circular(20),
@@ -141,8 +145,10 @@ class AccountPage extends StatelessWidget {
               Row(children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: s.state == 'PAUSE' ? printer.resume : printer.pause,
-                    icon: Icon(s.state == 'PAUSE' ? Icons.play_arrow : Icons.pause),
+                    onPressed:
+                        s.state == 'PAUSE' ? printer.resume : printer.pause,
+                    icon: Icon(
+                        s.state == 'PAUSE' ? Icons.play_arrow : Icons.pause),
                     label: Text(s.state == 'PAUSE' ? 'Reprendre' : 'Pause'),
                   ),
                 ),
@@ -160,11 +166,15 @@ class AccountPage extends StatelessWidget {
             if (printer.connected && !s.printing && s.state != 'PAUSE') ...[
               const SizedBox(height: 10),
               OutlinedButton.icon(
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                onPressed: () =>
+                    Navigator.of(context).push(MaterialPageRoute<void>(
                   builder: (_) => PrintPage(
                     printer: printer,
                     title: 'Cube essai 20 mm',
-                    parts: [SlicePart('Cube 20 x 20 x 10', buildPlateMesh(20, 20, 10, []).tris)],
+                    parts: [
+                      SlicePart('Cube 20 x 20 x 10',
+                          buildPlateMesh(20, 20, 10, []).tris)
+                    ],
                   ),
                 )),
                 icon: const Icon(Icons.view_in_ar),
@@ -180,7 +190,8 @@ class AccountPage extends StatelessWidget {
             Wrap(spacing: 8, children: [
               if (printer.link == PrinterLink.connected)
                 OutlinedButton(
-                    onPressed: printer.disconnect, child: const Text('Deconnecter'))
+                    onPressed: printer.disconnect,
+                    child: const Text('Deconnecter'))
               else
                 FilledButton.tonal(
                   onPressed: printer.link == PrinterLink.connecting
@@ -196,8 +207,10 @@ class AccountPage extends StatelessWidget {
                   child: const Text('Reconnecter'),
                 ),
               TextButton(
-                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => PrinterDiagnosticPage(printer: printer))),
+                  onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                          builder: (_) =>
+                              PrinterDiagnosticPage(printer: printer))),
                   child: const Text('Diagnostic')),
               TextButton(
                   onPressed: () => _wizard(context, initial: p),
@@ -218,10 +231,15 @@ class AccountPage extends StatelessWidget {
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Arreter l\'impression ?'),
-        content: const Text('L\'impression en cours sera annulee et ne pourra pas reprendre.'),
+        content: const Text(
+            'L\'impression en cours sera annulee et ne pourra pas reprendre.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Continuer')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Arreter')),
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Continuer')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Arreter')),
         ],
       ),
     );
@@ -233,10 +251,15 @@ class AccountPage extends StatelessWidget {
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Oublier cette imprimante ?'),
-        content: const Text('Son adresse et son code d\'acces seront effaces du telephone.'),
+        content: const Text(
+            'Son adresse et son code d\'acces seront effaces du telephone.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuler')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Oublier')),
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Annuler')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Oublier')),
         ],
       ),
     );

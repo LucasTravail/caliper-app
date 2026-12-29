@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 
 import 'ble/caliper_client.dart';
+import 'printer/print_watch.dart';
 import 'printer/printer_client.dart';
 import 'ui/home_page.dart';
 import 'ui/linea_brand.dart';
@@ -10,7 +11,8 @@ import 'ui/linea_brand.dart';
 void main() {
   // on a PC the caliper is reached through the Bluetooth of the PC, relayed by the server (see CaliperClient.bridgeUrl)
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-    CaliperClient.bridgeUrl = const String.fromEnvironment('CALIPER_BRIDGE', defaultValue: 'ws://127.0.0.1:8765/caliper');
+    CaliperClient.bridgeUrl = const String.fromEnvironment('CALIPER_BRIDGE',
+        defaultValue: 'ws://127.0.0.1:8765/caliper');
   }
   runApp(const CaliperApp());
 }
@@ -76,16 +78,20 @@ class CaliperApp extends StatefulWidget {
 class _CaliperAppState extends State<CaliperApp> {
   final CaliperClient _client = CaliperClient();
   final PrinterClient _printer = PrinterClient();
+  late final PrintWatch _watch = PrintWatch(_printer);
 
   @override
   void initState() {
     super.initState();
     // the printer set up before reconnects by itself, without holding the screen
     _printer.connectSaved();
+    // a print is followed out of the app too: its progress in a notification, a notification at the end
+    _watch.start();
   }
 
   @override
   void dispose() {
+    _watch.dispose();
     _printer.dispose();
     _client.dispose();
     super.dispose();

@@ -64,6 +64,44 @@ class Web(unittest.TestCase):
             r = self.c.get("/projects/" + pid, headers=H)
             self.assertIn(r.status_code, (400, 404), pid)
 
+    @unittest.skipUnless(__import__("bambu_slicer").available(), "Bambu Studio absent")
+    def test_bambu_slicing(self):
+        stl = base64.b64decode(self.c.post("/run", json={"code": CODE}, headers=H).json()["stl_b64"])
+        f = self.c.get("/slicer/filaments", params={"model": "p1s", "nozzle": 0.4}, headers=H).json()
+        ids = {x["id"] for x in f["filaments"]}
+        self.assertIn("GFA00", ids)
+        self.assertEqual(f["filaments"][0]["vendor"], "Bambu Lab")
+        self.assertTrue(any(x["vendor"] == "Generic" for x in f["filaments"]))
+        body = {"model": "p1s", "parts": [{"name": "plaque", "stl_b64": base64.b64encode(stl).decode()}],
+                "info_idx": "GFA00", "type": "PLA", "colour": "FF0000FF", "walls": 3, "infill": 20}
+        r = self.c.post("/slice", json=body, headers=H)
+        self.assertEqual(r.status_code, 200, r.text)
+        j = r.json()
+        self.assertEqual(j["filament"]["name"], "Bambu PLA Basic @BBL P1S 0.4 nozzle")
+        self.assertEqual(j["model_id"], "C12")
+        self.assertGreater(j["time_s"], 0)
+        self.assertGreater(j["grams"], 0)
+        import io, zipfile
+        z = zipfile.ZipFile(io.BytesIO(base64.b64decode(j["file_b64"])))
+        info = z.read("Metadata/slice_info.config").decode()
+        self.assertIn('value="C12"', info)
+        self.assertIn('tray_info_idx="GFA00"', info)
+        self.assertIn("Metadata/plate_1.gcode", z.namelist())
+        # the picture of the part drawn by the phone is where the printer shows it
+        png = b"\x89PNG\r\n\x1a\n" + b"x" * 50
+        j2 = self.c.post("/slice", json={**body, "thumb_b64": base64.b64encode(png).decode()}, headers=H).json()
+        z2 = zipfile.ZipFile(io.BytesIO(base64.b64decode(j2["file_b64"])))
+        self.assertEqual(z2.read("Metadata/plate_1.png"), png)
+        self.assertEqual(z2.read("Metadata/plate_1_small.png"), png)
+        self.assertEqual(len([n for n in z2.namelist() if n == "Metadata/plate_1.png"]), 1)
+        # an unknown spool falls back on the Generic profile of its type
+        body.update(info_idx="ZZZ", type="PETG")
+        self.assertEqual(self.c.post("/slice", json=body, headers=H).json()["filament"]["name"], "Generic PETG")
+        self.assertEqual(self.c.post("/slice", json={**body, "model": "zz"}, headers=H).status_code, 400)
+        # a full infill on a 0.8 nozzle (the "grid" pattern of the profiles refuses 100 %)
+        full = {**body, "info_idx": "GFA00", "type": "PLA", "nozzle": 0.8, "layer": 0.4, "walls": 4, "infill": 100}
+        self.assertEqual(self.c.post("/slice", json=full, headers=H).status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

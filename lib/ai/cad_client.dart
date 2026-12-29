@@ -72,7 +72,10 @@ class CadDim {
 class CadQuestion {
   const CadQuestion(
       this.id, this.text, this.kind, this.unit, this.options, this.figure,
-      [this.dim]);
+      [this.dim, this.illus = const {}]);
+
+  /// For a choice: a small 3D scene per answer that shows its principle (binary STL and colour runs as [CadResult.colors]).
+  final Map<String, ({Uint8List stl, List<int> colors})> illus;
 
   final String id, text;
 
@@ -96,6 +99,15 @@ class CadQuestion {
         [for (final o in (j['options'] as List? ?? const [])) o.toString()],
         MeasureFigure.tryParse(j['figure']),
         CadDim.tryParse(j['dim']),
+        {
+          if (j['illus'] is Map)
+            for (final e in (j['illus'] as Map).entries)
+              if (e.value is Map && (e.value as Map)['stl_b64'] is String)
+                e.key.toString(): (
+                  stl: base64Decode((e.value as Map)['stl_b64'] as String),
+                  colors: colorRuns([e.value])
+                ),
+        },
       );
 }
 
@@ -115,7 +127,30 @@ class CadResult {
     this.reference,
     this.tokensIn = 0,
     this.tokensOut = 0,
+    this.partNames = const [],
+    this.partTris = const [],
+    this.colors = const [],
+    this.referenceColors = const [],
+    this.partRef = const [],
+    this.refCode,
   });
+
+  /// For each of [partNames]: whether it is the real object the part is built on (a board, a motor), shown but not exported.
+  final List<bool> partRef;
+
+  /// With questions: the code of the model of the real object, sent back with the answers (the part is built on it).
+  final String? refCode;
+
+  /// The colours of the elements of [reference], as [colors].
+  final List<int> referenceColors;
+
+  /// The colours of the part, in the order of the triangles of [stl]: pairs (number of triangles, 0xAARRGGBB or 0 for none),
+  /// flat. Empty: no colours given.
+  final List<int> colors;
+
+  /// The named pieces of the part, in the order of the triangles of [stl] (empty: one piece, or not named).
+  final List<String> partNames;
+  final List<int> partTris;
 
   /// What the call used (the server always works with the "Rapide" model, [AiModel.fast]).
   final int tokensIn, tokensOut;
@@ -155,6 +190,21 @@ class CadResult {
         for (final q in (j['questions'] as List? ?? const []))
           if (q is Map<String, dynamic>) CadQuestion.fromJson(q)
       ],
+      partNames: [
+        for (final p in (j['parts'] as List? ?? const []))
+          if (p is Map) (p['name'] ?? '').toString()
+      ],
+      partTris: [
+        for (final p in (j['parts'] as List? ?? const []))
+          if (p is Map) ((p['tris'] ?? 0) as num).toInt()
+      ],
+      partRef: [
+        for (final p in (j['parts'] as List? ?? const []))
+          if (p is Map) p['ref'] == true
+      ],
+      refCode: j['ref_code'] as String?,
+      colors: colorRuns(j['parts']),
+      referenceColors: colorRuns(j['ref_parts']),
       tokensIn: ((j['tokens_in'] ?? 0) as num).toInt(),
       tokensOut: ((j['tokens_out'] ?? 0) as num).toInt(),
       reference: j['ref_stl_b64'] == null
@@ -171,6 +221,7 @@ class CadClient {
     required String token,
     required List<Map<String, String>> messages,
     String? code,
+    String? refCode,
     List<Uint8List> images = const [],
     http.Client? client,
   }) async {
@@ -186,6 +237,8 @@ class CadClient {
             body: jsonEncode({
               'messages': messages,
               if (code != null && code.isNotEmpty) 'code': code,
+              if ((code == null || code.isEmpty) && refCode != null)
+                'ref_code': refCode,
               if (images.isNotEmpty)
                 'images': [for (final i in images) base64Encode(i)],
             }),
@@ -237,4 +290,32 @@ GearMesh parseBinaryStl(Uint8List b) {
     o += 50;
   }
   return GearMesh(t);
+}
+
+/// The colours the server gave the elements of the pieces ([{tris, colors: [{tris, color: "#RRGGBB"}]}]), as runs (number of
+/// triangles, 0xAARRGGBB or 0): see [CadResult.colors]. Empty when no element has a colour.
+List<int> colorRuns(Object? parts) {
+  final out = <int>[];
+  var any = false;
+  for (final p in (parts is List ? parts : const [])) {
+    if (p is! Map) continue;
+    final tris = ((p['tris'] ?? 0) as num).toInt();
+    final cs = p['colors'];
+    var done = 0;
+    if (cs is List) {
+      for (final c in cs) {
+        if (c is! Map) continue;
+        final n = ((c['tris'] ?? 0) as num).toInt();
+        final hex = c['color'];
+        final v = hex is String && RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(hex)
+            ? 0xFF000000 | int.parse(hex.substring(1), radix: 16)
+            : 0;
+        if (v != 0) any = true;
+        out.addAll([n, v]);
+        done += n;
+      }
+    }
+    if (done < tris) out.addAll([tris - done, 0]);
+  }
+  return any ? out : const [];
 }

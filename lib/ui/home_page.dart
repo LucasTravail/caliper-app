@@ -109,7 +109,8 @@ class HomePage extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
-                _ProductsBanner(onTap: () => _open(context, const ProductsPage())),
+                _ProductsBanner(
+                    onTap: () => _open(context, const ProductsPage())),
                 const SizedBox(height: 20),
                 Text('Outils', style: text.titleMedium),
                 const SizedBox(height: 4),
@@ -118,14 +119,32 @@ class HomePage extends StatelessWidget {
                   title: 'Trouver une piece',
                   subtitle: 'Roulements, ressorts, joints, courroies.',
                   items: [
-                    _GroupItem(ToolKind.bearing, 'Roulements', 'Mesurez, trouvez la reference normalisee.',
-                        () => _open(context, BearingFinderPage(client: client))),
-                    _GroupItem(ToolKind.spring, 'Ressorts', 'Raideur, course, fil.',
-                        () => _open(context, CatalogPage(client: client, kind: CatKind.springs))),
-                    _GroupItem(ToolKind.seal, 'Joints', 'Toriques et joints a levre.',
-                        () => _open(context, CatalogPage(client: client, kind: CatKind.seals))),
-                    _GroupItem(ToolKind.belt, 'Courroies', 'Crantees, trapezoidales, Poly-V.',
-                        () => _open(context, CatalogPage(client: client, kind: CatKind.belts))),
+                    _GroupItem(
+                        ToolKind.bearing,
+                        'Roulements',
+                        'Mesurez, trouvez la reference normalisee.',
+                        () =>
+                            _open(context, BearingFinderPage(client: client))),
+                    _GroupItem(
+                        ToolKind.spring,
+                        'Ressorts',
+                        'Raideur, course, fil.',
+                        () => _open(
+                            context,
+                            CatalogPage(
+                                client: client, kind: CatKind.springs))),
+                    _GroupItem(
+                        ToolKind.seal,
+                        'Joints',
+                        'Toriques et joints a levre.',
+                        () => _open(context,
+                            CatalogPage(client: client, kind: CatKind.seals))),
+                    _GroupItem(
+                        ToolKind.belt,
+                        'Courroies',
+                        'Crantees, trapezoidales, Poly-V.',
+                        () => _open(context,
+                            CatalogPage(client: client, kind: CatKind.belts))),
                   ],
                 ),
                 _Tool(
@@ -149,13 +168,15 @@ class HomePage extends StatelessWidget {
                   subtitle: 'Decrivez la piece, recevez un fichier STEP.',
                   premium: 'VIP',
                   tag: 'BETA',
-                  onTap: () => _open(context, CadPage(client: client)),
+                  onTap: () =>
+                      _open(context, CadPage(client: client, printer: printer)),
                 ),
                 _Tool(
                   icon: Icons.bookmarks,
                   title: 'Ma bibliotheque',
                   subtitle: 'Vos pignons et vos plaques enregistres.',
-                  onTap: () => _open(context, LibraryPage(client: client, printer: printer)),
+                  onTap: () => _open(
+                      context, LibraryPage(client: client, printer: printer)),
                 ),
               ],
             ),
@@ -250,7 +271,10 @@ class _Tool extends StatelessWidget {
                             const SizedBox(width: 8),
                             PremiumBadge(label: premium!, compact: true)
                           ],
-                          if (tag != null) ...[const SizedBox(width: 6), _Tag(tag!)],
+                          if (tag != null) ...[
+                            const SizedBox(width: 6),
+                            _Tag(tag!)
+                          ],
                         ],
                       ),
                       const SizedBox(height: 2),
@@ -280,8 +304,15 @@ class _Tag extends StatelessWidget {
     final c = Theme.of(context).colorScheme.onSurfaceVariant;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(border: Border.all(color: c), borderRadius: BorderRadius.circular(20)),
-      child: Text(label, style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: c)),
+      decoration: BoxDecoration(
+          border: Border.all(color: c),
+          borderRadius: BorderRadius.circular(20)),
+      child: Text(label,
+          style: TextStyle(
+              fontSize: 9.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.6,
+              color: c)),
     );
   }
 }
@@ -296,7 +327,11 @@ class _GroupItem {
 
 /// A single card for several related tools: it opens in place and shows them one under the other.
 class _ToolGroup extends StatefulWidget {
-  const _ToolGroup({required this.icon, required this.title, required this.subtitle, required this.items});
+  const _ToolGroup(
+      {required this.icon,
+      required this.title,
+      required this.subtitle,
+      required this.items});
 
   final IconData icon;
   final String title, subtitle;
@@ -336,9 +371,13 @@ class _ToolGroupState extends State<_ToolGroup> {
                       height: 52,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(16),
-                        gradient: LinearGradient(colors: [scheme.primary.withValues(alpha: 0.9), scheme.primary.withValues(alpha: 0.55)]),
+                        gradient: LinearGradient(colors: [
+                          scheme.primary.withValues(alpha: 0.9),
+                          scheme.primary.withValues(alpha: 0.55)
+                        ]),
                       ),
-                      child: Icon(widget.icon, size: 28, color: scheme.onPrimary),
+                      child:
+                          Icon(widget.icon, size: 28, color: scheme.onPrimary),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -352,7 +391,9 @@ class _ToolGroupState extends State<_ToolGroup> {
                       ),
                     ),
                     AnimatedRotation(
-                        turns: _open ? 0.25 : 0, duration: const Duration(milliseconds: 180), child: const Icon(Icons.chevron_right)),
+                        turns: _open ? 0.25 : 0,
+                        duration: const Duration(milliseconds: 180),
+                        child: const Icon(Icons.chevron_right)),
                   ],
                 ),
               ),
@@ -366,13 +407,17 @@ class _ToolGroupState extends State<_ToolGroup> {
                       padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
                       child: Column(
                         children: [
-                          Divider(color: scheme.outlineVariant.withValues(alpha: 0.5), height: 1),
+                          Divider(
+                              color:
+                                  scheme.outlineVariant.withValues(alpha: 0.5),
+                              height: 1),
                           for (final it in widget.items)
                             InkWell(
                               borderRadius: BorderRadius.circular(14),
                               onTap: it.onTap,
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                                padding: const EdgeInsets.symmetric(
+                                    vertical: 8, horizontal: 4),
                                 child: Row(
                                   children: [
                                     Container(
@@ -380,17 +425,23 @@ class _ToolGroupState extends State<_ToolGroup> {
                                       height: 40,
                                       decoration: BoxDecoration(
                                         borderRadius: BorderRadius.circular(12),
-                                        color: scheme.primary.withValues(alpha: 0.25),
+                                        color: scheme.primary
+                                            .withValues(alpha: 0.25),
                                       ),
-                                      child: Center(child: ToolIcon(it.tool, size: 24, color: scheme.primary)),
+                                      child: Center(
+                                          child: ToolIcon(it.tool,
+                                              size: 24, color: scheme.primary)),
                                     ),
                                     const SizedBox(width: 12),
                                     Expanded(
                                       child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
-                                          Text(it.title, style: text.titleSmall),
-                                          Text(it.subtitle, style: text.bodySmall),
+                                          Text(it.title,
+                                              style: text.titleSmall),
+                                          Text(it.subtitle,
+                                              style: text.bodySmall),
                                         ],
                                       ),
                                     ),
@@ -459,7 +510,8 @@ class _LogoButtonState extends State<_LogoButton> {
                     const Positioned(
                       right: -2,
                       top: -2,
-                      child: Icon(Icons.circle, size: 10, color: Color(0xFF3DDC84)),
+                      child: Icon(Icons.circle,
+                          size: 10, color: Color(0xFF3DDC84)),
                     ),
                 ],
               ),
@@ -483,16 +535,20 @@ class _ProductsBanner extends StatelessWidget {
       height: 96,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
-        boxShadow: [BoxShadow(color: kLineaBlue.withValues(alpha: 0.45), blurRadius: 18)],
+        boxShadow: [
+          BoxShadow(color: kLineaBlue.withValues(alpha: 0.45), blurRadius: 18)
+        ],
       ),
       // the border is drawn over the photo (a border in `decoration` would be hidden behind it, and the corners would look square)
       foregroundDecoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: kLineaLightBlue.withValues(alpha: 0.6), width: 1.2),
+        border: Border.all(
+            color: kLineaLightBlue.withValues(alpha: 0.6), width: 1.2),
       ),
       clipBehavior: Clip.antiAlias,
       child: Stack(fit: StackFit.expand, children: [
-        Image.asset('assets/products/linea150.jpg', fit: BoxFit.cover, alignment: const Alignment(0, 0.1)),
+        Image.asset('assets/products/linea150.jpg',
+            fit: BoxFit.cover, alignment: const Alignment(0, 0.1)),
         DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(colors: [
@@ -514,16 +570,22 @@ class _ProductsBanner extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text('Nos produits',
-                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white)),
+                          style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white)),
                       Text('Toute la gamme Linea',
-                          style: TextStyle(fontSize: 13, color: Colors.white.withValues(alpha: 0.85))),
+                          style: TextStyle(
+                              fontSize: 13,
+                              color: Colors.white.withValues(alpha: 0.85))),
                     ],
                   ),
                 ),
                 Container(
                   width: 40,
                   height: 40,
-                  decoration: const BoxDecoration(color: kLineaBlue, shape: BoxShape.circle),
+                  decoration: const BoxDecoration(
+                      color: kLineaBlue, shape: BoxShape.circle),
                   child: const Icon(Icons.arrow_forward, color: Colors.white),
                 ),
               ]),

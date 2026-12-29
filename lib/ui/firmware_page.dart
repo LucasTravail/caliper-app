@@ -35,7 +35,8 @@ class _FirmwarePageState extends State<FirmwarePage> {
 
   bool _fetching = false;
   String? _fetchError;
-  String? _origin; // where the chosen image comes from ("release v1.2.0"), null for a file picked by hand
+  String?
+      _origin; // where the chosen image comes from ("release v1.2.0"), null for a file picked by hand
 
   /// The latest firmware from GitHub, whatever the version now installed (the same one can be installed again).
   Future<void> _fetchLatest() async {
@@ -60,8 +61,8 @@ class _FirmwarePageState extends State<FirmwarePage> {
   }
 
   Future<void> _pick() async {
-    final f = await FilePicker.pickFile(
-        dialogTitle: 'Firmware du Caliper (.bin)');
+    final f =
+        await FilePicker.pickFile(dialogTitle: 'Firmware du Caliper (.bin)');
     if (f == null || !mounted) return;
     Uint8List? bytes;
     try {
@@ -74,9 +75,7 @@ class _FirmwarePageState extends State<FirmwarePage> {
       _fileName = f.name;
       _image = bytes;
       _origin = null;
-      _problem = bytes == null
-          ? 'Fichier illisible.'
-          : checkImage(bytes);
+      _problem = bytes == null ? 'Fichier illisible.' : checkImage(bytes);
     });
   }
 
@@ -227,14 +226,20 @@ class _FirmwarePageState extends State<FirmwarePage> {
       FilledButton.tonalIcon(
         onPressed: _fetching ? null : _fetchLatest,
         icon: _fetching
-            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2))
             : const Icon(Icons.cloud_download_outlined),
-        label: Text(_fetching ? 'Telechargement...' : 'Telecharger la derniere version (GitHub)'),
+        label: Text(_fetching
+            ? 'Telechargement...'
+            : 'Telecharger la derniere version (GitHub)'),
       ),
       if (_fetchError != null)
         Padding(
           padding: const EdgeInsets.only(top: 6),
-          child: Text(_fetchError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          child: Text(_fetchError!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error)),
         ),
       const SizedBox(height: 8),
       OutlinedButton.icon(
@@ -246,9 +251,11 @@ class _FirmwarePageState extends State<FirmwarePage> {
       ),
       if (_fileName != null) ...[
         const SizedBox(height: 8),
-        Text(_origin == null ? _fileName! : '${_fileName!}  ($_origin)', style: text.titleSmall),
+        Text(_origin == null ? _fileName! : '${_fileName!}  ($_origin)',
+            style: text.titleSmall),
         if (_origin != null)
-          Text('On peut l\'installer meme si le Caliper a deja cette version.', style: text.bodySmall),
+          Text('On peut l\'installer meme si le Caliper a deja cette version.',
+              style: text.bodySmall),
         if (image != null)
           Text(
               '${(image.length / 1024).toStringAsFixed(0)} Ko   -   controle ${crc32(image).toRadixString(16).padLeft(8, '0').toUpperCase()}',
@@ -267,8 +274,9 @@ class _FirmwarePageState extends State<FirmwarePage> {
         ),
       const SizedBox(height: 16),
       FilledButton(
-        onPressed:
-            (image != null && _problem == null && blocker == null) ? _start : null,
+        onPressed: (image != null && _problem == null && blocker == null)
+            ? _start
+            : null,
         child: const Text('Mettre a jour le Caliper'),
       ),
     ];
@@ -291,8 +299,7 @@ class _FirmwarePageState extends State<FirmwarePage> {
         textAlign: TextAlign.center,
       ),
       const SizedBox(height: 16),
-      const Text(
-          'Ne fermez pas l\'application et ne coupez pas le Caliper.',
+      const Text('Ne fermez pas l\'application et ne coupez pas le Caliper.',
           textAlign: TextAlign.center),
       const SizedBox(height: 24),
       OutlinedButton(

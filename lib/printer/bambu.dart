@@ -9,7 +9,10 @@ enum BambuFamily { x1, p1, a1, h2, p2 }
 
 class BambuModel {
   const BambuModel(this.id, this.label, this.family,
-      {this.bedX = 256, this.bedY = 256, this.maxZ = 256, this.maxNozzle = 300});
+      {this.bedX = 256,
+      this.bedY = 256,
+      this.maxZ = 256,
+      this.maxNozzle = 300});
   final String id, label;
   final BambuFamily family;
 
@@ -45,7 +48,8 @@ class BambuPrinter {
 
   BambuModel get model => bambuModelById(modelId);
 
-  Map<String, dynamic> toJson() => {'model': modelId, 'ip': ip, 'serial': serial};
+  Map<String, dynamic> toJson() =>
+      {'model': modelId, 'ip': ip, 'serial': serial};
 
   factory BambuPrinter.fromJson(Map<String, dynamic> j) => BambuPrinter(
         modelId: (j['model'] ?? 'x1c').toString(),
@@ -68,7 +72,8 @@ bool validIp(String s) {
 }
 
 /// The access code shown on the printer: 8 letters and digits.
-bool validAccessCode(String s) => RegExp(r'^[A-Za-z0-9]{8}$').hasMatch(s.trim());
+bool validAccessCode(String s) =>
+    RegExp(r'^[A-Za-z0-9]{8}$').hasMatch(s.trim());
 
 /// A serial number: 15 letters and digits (printed on the printer's label and shown in its settings).
 bool validSerial(String s) => RegExp(r'^[A-Za-z0-9]{15}$').hasMatch(s.trim());
@@ -80,7 +85,12 @@ String requestTopic(String serial) => 'device/$serial/request';
 
 /// Asks the printer for its whole state (the P1 and A1 only send what changed unless asked).
 String pushAllMessage() => jsonEncode({
-      'pushing': {'sequence_id': '1', 'command': 'pushall', 'version': 1, 'push_target': 1}
+      'pushing': {
+        'sequence_id': '1',
+        'command': 'pushall',
+        'version': 1,
+        'push_target': 1
+      }
     });
 
 /// A filament slot of the AMS (or the external spool), as the printer reports it.
@@ -117,9 +127,13 @@ class AmsTray {
   int get globalIndex => external ? 254 : amsId * 4 + slot;
 
   /// "AMS 1 - emplacement 3", or "Bobine externe".
-  String get where => external ? 'Bobine externe' : 'AMS ${amsId >= 128 ? 'HT' : amsId + 1}  -  emplacement ${slot + 1}';
+  String get where => external
+      ? 'Bobine externe'
+      : 'AMS ${amsId >= 128 ? 'HT' : amsId + 1}  -  emplacement ${slot + 1}';
 
-  Color? get color => colorHex.length == 6 ? Color(0xFF000000 | int.parse(colorHex, radix: 16)) : null;
+  Color? get color => colorHex.length == 6
+      ? Color(0xFF000000 | int.parse(colorHex, radix: 16))
+      : null;
 
   static AmsTray fromJson(int amsId, Map<String, dynamic> j) {
     double? d(String k) => double.tryParse('${j[k]}');
@@ -129,9 +143,13 @@ class AmsTray {
       slot: int.tryParse('${j['id']}') ?? 0,
       type: '${j['tray_type'] ?? ''}',
       brand: '${j['tray_sub_brands'] ?? ''}',
-      colorHex: c.length >= 6 && RegExp(r'^[0-9A-F]+$').hasMatch(c) ? c.substring(0, 6) : '',
+      colorHex: c.length >= 6 && RegExp(r'^[0-9A-F]+$').hasMatch(c)
+          ? c.substring(0, 6)
+          : '',
       infoIdx: '${j['tray_info_idx'] ?? ''}',
-      remain: j['remain'] is num ? (j['remain'] as num).toInt() : int.tryParse('${j['remain']}'),
+      remain: j['remain'] is num
+          ? (j['remain'] as num).toInt()
+          : int.tryParse('${j['remain']}'),
       tempMin: d('nozzle_temp_min'),
       tempMax: d('nozzle_temp_max'),
     );
@@ -246,7 +264,8 @@ class PrinterStatus {
         nextTrays = byKey.values.toList()
           ..sort((a, b) => a.globalIndex.compareTo(b.globalIndex));
       }
-      if (ams.containsKey('tray_now')) nextNow = int.tryParse('${ams['tray_now']}');
+      if (ams.containsKey('tray_now'))
+        nextNow = int.tryParse('${ams['tray_now']}');
     }
     var nextExternal = external;
     final vt = report['vt_tray'];
@@ -287,7 +306,8 @@ class PrinterStatus {
       trays: nextTrays,
       external: nextExternal,
       trayNow: nextNow,
-      printError: report.containsKey('print_error') ? i('print_error') : printError,
+      printError:
+          report.containsKey('print_error') ? i('print_error') : printError,
       sdCard: report['sdcard'] is bool ? report['sdcard'] as bool : sdCard,
       subtaskId: s('subtask_id') ?? subtaskId,
       nozzleDiameter: d('nozzle_diameter') ?? nozzleDiameter,
@@ -329,7 +349,8 @@ class PrinterStore {
   }
 
   static Future<void> save(BambuPrinter p, String code) async {
-    await (await SharedPreferences.getInstance()).setString(_key, jsonEncode(p.toJson()));
+    await (await SharedPreferences.getInstance())
+        .setString(_key, jsonEncode(p.toJson()));
     await _secure.write(key: _codeKey, value: code.trim());
   }
 

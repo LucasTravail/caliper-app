@@ -73,11 +73,115 @@ def main() -> None:
             raise ValueError("la piece depasse 5 m : verifiez les unites (mm)")
         wp = cq.Workplane("XY").newObject([comp])
         cq.exporters.export(wp, f"{out}/part.step")
-        cq.exporters.export(wp, f"{out}/part.stl", tolerance=0.05, angularTolerance=0.1)
+        named = ns.get("parts")
+        # the real object the part is built on (a board, a motor), placed in the assembly: shown with the part, not in `result`,
+        # so neither printed nor in the STEP; its pieces come after those of the part, marked "ref"
+        refs = ns.get("reference")
+        refs = refs if isinstance(refs, dict) else {}
+        if refs and not (isinstance(named, dict) and named):
+            named = {"Piece": wp}
+        import re
+        import struct
+
+        # 0.1 mm / 0.2 rad: three times fewer triangles than 0.05 / 0.1, the same on the screen (smooth shading) and for a 3D
+        # printer (under a layer); the STEP stays exact
+        def stl_of(w, tol=0.1, ang=0.2):
+            ss = w.vals() if hasattr(w, "vals") else [w]
+            ss = [x for x in ss if x is not None]
+            if not ss:
+                return 0, b""
+            c = ss[0] if len(ss) == 1 else cq.Compound.makeCompound(ss)
+            cq.exporters.export(cq.Workplane("XY").newObject([c]), f"{out}/p.stl", tolerance=tol, angularTolerance=ang)
+            raw = open(f"{out}/p.stl", "rb").read()
+            if raw[:5] == b"solid":  # ASCII: should not happen (CadQuery writes binary)
+                raise ValueError("STL texte inattendu")
+            n = struct.unpack("<I", raw[80:84])[0]
+            return n, raw[84:84 + 50 * n]
+
+        def elements(v):
+            # a piece: a Workplane, a (Workplane, "#RRGGBB") pair, or a list of them: its elements, each with its colour
+            if isinstance(v, tuple) and len(v) == 2 and isinstance(v[1], str):
+                return [v]
+            if isinstance(v, (list, tuple)):
+                out_ = []
+                for x in v:
+                    out_ += elements(x)
+                return out_
+            return [(v, None)]
+
+        def colour(col):
+            ok = isinstance(col, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", col.strip())
+            return col.strip().upper() if ok else None
+
+        parts = []
+        if isinstance(named, dict) and named:
+            # one STL per named piece, put one after the other: the app knows which triangles are which piece
+            tris = b""
+
+            pieces = [(k, v, False) for k, v in list(named.items())[:20]] + [(k, v, True) for k, v in list(refs.items())[:4]]
+
+            def solids(w):
+                ss = w.vals() if hasattr(w, "vals") else [w]
+                return [b for x in ss if hasattr(x, "Solids") for b in x.Solids()]
+
+            # who owns each body: `a.add(b)` changes `a` in place, so an element can also hold the bodies of other elements
+            owners = {}
+            for pi, (_, v, _) in enumerate(pieces):
+                for ei, (w, _) in enumerate(elements(v)[:80]):
+                    for b in solids(w):
+                        owners.setdefault(b.hashCode(), set()).add((pi, ei))
+            for name, v, is_ref in pieces:
+                total, colors = 0, []
+                pi = next(i for i, pc in enumerate(pieces) if pc[0] == name and pc[2] == is_ref)
+                for ei, (w, col) in enumerate(elements(v)[:80]):
+                    if not is_ref:
+                        # a piece to print in several bodies that do not touch: a tab or a boss floating beside it (the bodies
+                        # that are also elements of their own do not count)
+                        bodies = sum(1 for b in solids(w) if owners.get(b.hashCode(), set()) <= {(pi, ei)})
+                        if bodies > 1:
+                            raise ValueError(
+                                f"le morceau {name!r} est fait de {bodies} solides separes qui ne se touchent pas : une patte, "
+                                "un bossage ou une nervure n'est pas relie au reste. Ajoute de la matiere pour les relier "
+                                "au corps (union, avec un conge), ou fais-en un morceau a part dans `parts`")
+                    n, t = stl_of(w)
+                    if n == 0:
+                        continue
+                    tris += t
+                    total += n
+                    colors.append({"tris": n, "color": colour(col)})
+                if total:
+                    parts.append({"name": str(name)[:24], "tris": total, "colors": colors, **({"ref": True} if is_ref else {})})
+            if parts:
+                with open(f"{out}/part.stl", "wb") as f:
+                    f.write(b"Linea".ljust(80, b" ") + struct.pack("<I", sum(p["tris"] for p in parts)) + tris)
+        if not parts:
+            cq.exporters.export(wp, f"{out}/part.stl", tolerance=0.1, angularTolerance=0.2)
+        # pictures of the principle of the answers of a choice question: {"q3": {"Option": scene}}, a scene as a piece; coarse
+        # (they are small pictures), at most 4 questions of 4 answers
+        illus = []
+        pics = ns.get("illus")
+        if isinstance(pics, dict):
+            for qid, opts in list(pics.items())[:4]:
+                if not isinstance(opts, dict):
+                    continue
+                for opt, scene in list(opts.items())[:4]:
+                    tris, colors = b"", []
+                    for w, col in elements(scene)[:30]:
+                        n, t = stl_of(w, 0.2, 0.35)
+                        if n:
+                            tris += t
+                            colors.append({"tris": n, "color": colour(col)})
+                    total = sum(c["tris"] for c in colors)
+                    if not total:
+                        continue
+                    k = len(illus)
+                    with open(f"{out}/illus_{k}.stl", "wb") as f:
+                        f.write(b"Linea".ljust(80, b" ") + struct.pack("<I", total) + tris)
+                    illus.append({"q": str(qid), "option": str(opt), "tris": total, "colors": colors})
         print(json.dumps({
             "ok": True, "volume": round(vol, 2),
             "bbox": [round(bb.xlen, 2), round(bb.ylen, 2), round(bb.zlen, 2)],
-            "solids": len(comp.Solids()),
+            "solids": len(comp.Solids()), "parts": parts, "illus": illus,
         }))
     except BaseException as e:  # noqa: BLE001 - everything goes back to the AI as text
         print(json.dumps({"ok": False, "error": f"{type(e).__name__}: {str(e)[:400]}"}))

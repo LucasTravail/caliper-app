@@ -35,7 +35,10 @@ class FaceInfo {
 
   String get label {
     String n(double v) => v.toStringAsFixed(v.abs() < 10 ? 1 : 0);
-    final dims = [for (final s in size) if (s > 0.2) n(s)];
+    final dims = [
+      for (final s in size)
+        if (s > 0.2) n(s)
+    ];
     return '${planar ? 'Face plane' : 'Surface courbe'} $direction${dims.length >= 2 ? ' (${dims.join(' x ')} mm)' : ''}';
   }
 
@@ -59,8 +62,12 @@ FaceInfo faceAround(GearMesh mesh, int seed) {
   final ar = Float32List(n);
   for (var i = 0; i < n; i++) {
     final k = i * 9;
-    final ux = v[k + 3] - v[k], uy = v[k + 4] - v[k + 1], uz = v[k + 5] - v[k + 2];
-    final wx = v[k + 6] - v[k], wy = v[k + 7] - v[k + 1], wz = v[k + 8] - v[k + 2];
+    final ux = v[k + 3] - v[k],
+        uy = v[k + 4] - v[k + 1],
+        uz = v[k + 5] - v[k + 2];
+    final wx = v[k + 6] - v[k],
+        wy = v[k + 7] - v[k + 1],
+        wz = v[k + 8] - v[k + 2];
     var nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
     final l = math.sqrt(nx * nx + ny * ny + nz * nz);
     ar[i] = l / 2;
@@ -76,11 +83,21 @@ FaceInfo faceAround(GearMesh mesh, int seed) {
       cen[i * 3 + q] = (v[k + q] + v[k + 3 + q] + v[k + 6 + q]) / 3;
     }
   }
-  final n0 = [nor[seed * 3].toDouble(), nor[seed * 3 + 1].toDouble(), nor[seed * 3 + 2].toDouble()];
-  final c0 = [cen[seed * 3].toDouble(), cen[seed * 3 + 1].toDouble(), cen[seed * 3 + 2].toDouble()];
+  final n0 = [
+    nor[seed * 3].toDouble(),
+    nor[seed * 3 + 1].toDouble(),
+    nor[seed * 3 + 2].toDouble()
+  ];
+  final c0 = [
+    cen[seed * 3].toDouble(),
+    cen[seed * 3 + 1].toDouble(),
+    cen[seed * 3 + 2].toDouble()
+  ];
 
   int key(double x, double y, double z) =>
-      ((x * 50).round() * 73856093) ^ ((y * 50).round() * 19349663) ^ ((z * 50).round() * 83492791);
+      ((x * 50).round() * 73856093) ^
+      ((y * 50).round() * 19349663) ^
+      ((z * 50).round() * 83492791);
 
   Set<int> region(bool Function(int) ok) {
     // the candidates, then those connected to the seed through shared corners
@@ -92,7 +109,11 @@ FaceInfo faceAround(GearMesh mesh, int seed) {
     for (final i in cand) {
       for (var q = 0; q < 3; q++) {
         final k = i * 9 + q * 3;
-        byCorner.putIfAbsent(key(v[k].toDouble(), v[k + 1].toDouble(), v[k + 2].toDouble()), () => []).add(i);
+        byCorner
+            .putIfAbsent(
+                key(v[k].toDouble(), v[k + 1].toDouble(), v[k + 2].toDouble()),
+                () => [])
+            .add(i);
       }
     }
     final seen = <int>{seed};
@@ -101,7 +122,9 @@ FaceInfo faceAround(GearMesh mesh, int seed) {
       final i = queue.removeLast();
       for (var q = 0; q < 3; q++) {
         final k = i * 9 + q * 3;
-        for (final j in byCorner[key(v[k].toDouble(), v[k + 1].toDouble(), v[k + 2].toDouble())] ?? const <int>[]) {
+        for (final j in byCorner[key(
+                v[k].toDouble(), v[k + 1].toDouble(), v[k + 2].toDouble())] ??
+            const <int>[]) {
           if (seen.add(j)) queue.add(j);
         }
       }
@@ -110,8 +133,11 @@ FaceInfo faceAround(GearMesh mesh, int seed) {
   }
 
   double dist(int i) =>
-      (cen[i * 3] - c0[0]) * n0[0] + (cen[i * 3 + 1] - c0[1]) * n0[1] + (cen[i * 3 + 2] - c0[2]) * n0[2];
-  double dot(int i) => nor[i * 3] * n0[0] + nor[i * 3 + 1] * n0[1] + nor[i * 3 + 2] * n0[2];
+      (cen[i * 3] - c0[0]) * n0[0] +
+      (cen[i * 3 + 1] - c0[1]) * n0[1] +
+      (cen[i * 3 + 2] - c0[2]) * n0[2];
+  double dot(int i) =>
+      nor[i * 3] * n0[0] + nor[i * 3 + 1] * n0[1] + nor[i * 3 + 2] * n0[2];
   double areaOf(Set<int> s) => s.fold(0.0, (a, i) => a + ar[i]);
 
   var tris = region((i) => dot(i) > 0.998 && dist(i).abs() < 0.15);
@@ -128,7 +154,8 @@ FaceInfo faceAround(GearMesh mesh, int seed) {
         }
       }
     }
-    final longest = [for (var a = 0; a < 3; a++) hi[a] - lo[a]].reduce(math.max);
+    final longest =
+        [for (var a = 0; a < 3; a++) hi[a] - lo[a]].reduce(math.max);
     return longest <= 0 ? 0 : areaOf(t) / longest;
   }
 

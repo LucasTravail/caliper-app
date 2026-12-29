@@ -26,6 +26,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   });
 
+  testWidgets('not connected: a button to connect, where the reading goes', (tester) async {
+    final c = CaliperClient();
+    await _open(tester, c);
+    expect(find.text('Caliper non connecte'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Connecter le Caliper'), findsOneWidget);
+  });
+
   testWidgets('switched off after the first measure and back on: the zero is asked again', (tester) async {
     final c = CaliperClient()..startDemo();
     await _open(tester, c);
@@ -41,5 +48,30 @@ void main() {
     expect(find.text('Le zero est deja fait'), findsOneWidget);
     await c.disconnect();
     await tester.pump(const Duration(milliseconds: 300));
+  });
+
+  testWidgets('a measure is on one screen: the picture is not in what scrolls, and gets most of the room', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    const pic = Key('pic');
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: GuidedMeasureFlow(
+                client: CaliperClient(),
+                contextTitle: 'Test',
+                items: [
+                  GuidedItem(
+                      letter: 'A',
+                      title: 'Cote A',
+                      how: 'Mesurez la cote du dessin.',
+                      diagram: (_) => LayoutBuilder(
+                          builder: (_, b) => SizedBox(key: pic, height: b.maxHeight, width: 100)))
+                ],
+                onDone: (_) {}))));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.ancestor(of: find.byKey(pic), matching: find.byType(Scrollable)), findsNothing);
+    expect(tester.getSize(find.byKey(pic)).height, greaterThan(250));
+    expect(tester.takeException(), isNull);
   });
 }

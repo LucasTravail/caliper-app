@@ -1,9 +1,12 @@
+import 'dart:async';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../models/mesh_bsp.dart';
 import '../models/mesh_smooth.dart';
 import '../models/gear.dart';
 
@@ -341,6 +344,10 @@ class _IconPainter extends CustomPainter {
 typedef ViewerOverlay = void Function(Canvas canvas, Size size,
     Offset Function(double x, double y, double z) project);
 
+/// Past this many triangles, a [GearViewer] makes its smooth normals and its drawing order in the background: on a phone they can
+/// take seconds, and the screen would freeze (Android then closes the app). The part is drawn at once, sorted by depth.
+int gearViewerBackgroundFrom = 12000;
+
 class GearViewer extends StatefulWidget {
   const GearViewer({
     super.key,
@@ -360,7 +367,23 @@ class GearViewer extends StatefulWidget {
     this.zoom = 1,
     this.focus,
     this.animate = false,
+    this.partOf,
+    this.partColors = const [],
+    this.hiddenParts = const {},
+    this.cut,
+    this.colors,
   });
+
+  /// The colour of each triangle of [mesh] (0xAARRGGBB, 0: the colour of its piece), as the assistant gave them; null: none.
+  final Uint32List? colors;
+
+  /// A section plane [nx, ny, nz, d] (n of length 1): what is on the side n.p > d is not drawn, and the cut face is filled.
+  final List<double>? cut;
+
+  /// Several pieces: the piece of each triangle of [mesh], the colour of each piece, and the pieces not shown (not drawn, not touched).
+  final Uint16List? partOf;
+  final List<Color> partColors;
+  final Set<int> hiddenParts;
 
   /// First zoom, and the point of the model (mm) at the centre of the view (null: the middle of the part).
   final double zoom;
@@ -527,18 +550,71 @@ class _GearViewerState extends State<GearViewer>
           : a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
 
   GearMesh? _scene; // the plate and the part in one list, the plate first
+  MeshBsp?
+      _bsp; // the order of the triangles of the part (no plate), the triangles of _scene
   int _plateTris = 0;
   Float32List? _vnormals; // smooth mode: a normal per corner
   Int32List?
       _origin; // smooth mode: the triangle of widget.mesh each drawn triangle comes from
 
+  /// The background work under way (see [gearViewerBackgroundFrom]): a newer one makes its result useless.
+  int _job = 0;
+
+  /// The drawing order is being made in the background: a spinner, not the part drawn badly.
+  bool _waiting = false;
+
   void _prepare() {
     final pl = widget.plate;
+    final job = ++_job;
+    if (pl == null && widget.mesh.count >= gearViewerBackgroundFrom) {
+      _prepareWith(null, null);
+      _waiting = true;
+      unawaited(_inBackground(widget.mesh.tris, widget.smooth).then((r) {
+        if (!mounted || job != _job) return;
+        setState(() {
+          _waiting = false;
+          _prepareWith(r.$1, r.$2);
+        });
+      }, onError: (Object e) {
+        debugPrint('GearViewer: $e');
+        if (mounted && job == _job) setState(() => _waiting = false);
+      }));
+      return;
+    }
+    _waiting = false;
     SmoothMesh? sm;
-    if (widget.smooth && pl == null && widget.mesh.count > 0)
-      sm = smoothMesh(widget.mesh.tris);
-    _vnormals = sm?.normals;
-    _origin = sm?.origin;
+    MeshBsp? bsp;
+    if (pl == null && widget.mesh.count > 0) {
+      // smooth normals (no cutting up: the tree gives the right order), then the tree that draws far to near exactly
+      if (widget.smooth) {
+        sm = smoothMesh(widget.mesh.tris,
+            maxEdge: double.infinity, maxTriangles: 1 << 30);
+      }
+      bsp = buildBsp(sm?.tris ?? widget.mesh.tris,
+          normals: sm?.normals, origin: sm?.origin);
+    }
+    _prepareWith(sm, bsp);
+  }
+
+  /// The smooth normals and the tree, in another isolate. Static: the function sent there must not hold this State (it could
+  /// not be sent, and the part would stay drawn roughly).
+  static Future<(SmoothMesh?, MeshBsp)> _inBackground(
+          Float32List tris, bool smooth) =>
+      Isolate.run(() {
+        final sm = smooth
+            ? smoothMesh(tris, maxEdge: double.infinity, maxTriangles: 1 << 30)
+            : null;
+        return (
+          sm,
+          buildBsp(sm?.tris ?? tris, normals: sm?.normals, origin: sm?.origin)
+        );
+      });
+
+  void _prepareWith(SmoothMesh? sm, MeshBsp? bsp) {
+    final pl = widget.plate;
+    _bsp = bsp;
+    _vnormals = bsp?.normals ?? sm?.normals;
+    _origin = bsp?.origin ?? sm?.origin;
     if (pl != null) {
       final all = Float32List(pl.tris.length + widget.mesh.tris.length)
         ..setRange(0, pl.tris.length, pl.tris)
@@ -547,7 +623,9 @@ class _GearViewerState extends State<GearViewer>
       _scene = GearMesh(all);
       _plateTris = pl.count;
     } else {
-      _scene = sm == null ? widget.mesh : GearMesh(sm.tris);
+      _scene = bsp != null
+          ? GearMesh(bsp.tris)
+          : (sm == null ? widget.mesh : GearMesh(sm.tris));
       _plateTris = 0;
     }
     final v = _scene!.tris, n = _scene!.count;
@@ -634,6 +712,11 @@ class _GearViewerState extends State<GearViewer>
       final ny0 = _normals[i * 3] * syw + _normals[i * 3 + 1] * cyw;
       final nz = -ny0 * sp + _normals[i * 3 + 2] * cp;
       if (nz <= 0 || nx.isNaN) continue;
+      if (widget.partOf != null && widget.hiddenParts.isNotEmpty) {
+        final o = _origin != null ? _origin![i] : i - _plateTris;
+        if (o < widget.partOf!.length &&
+            widget.hiddenParts.contains(widget.partOf![o])) continue;
+      }
       for (var q = 0; q < 3; q++) {
         final k = i * 9 + q * 3;
         final x = v[k] - _fx, y = v[k + 1] - _fy, z = v[k + 2] - _fz;
@@ -655,6 +738,15 @@ class _GearViewerState extends State<GearViewer>
       final w = 1 - a - b;
       if (a < 0 || b < 0 || w < 0) continue;
       final depth = a * sz[0] + b * sz[1] + w * sz[2];
+      if (widget.cut != null) {
+        // the touched point itself must be on the kept side of the section
+        final k = i * 9, pl = widget.cut!;
+        var dist = -pl[3];
+        for (var q = 0; q < 3; q++) {
+          dist += pl[q] * (a * v[k + q] + b * v[k + 3 + q] + w * v[k + 6 + q]);
+        }
+        if (dist > 0) continue;
+      }
       if (depth > bestDepth) {
         bestDepth = depth;
         best = i;
@@ -738,10 +830,9 @@ class _GearViewerState extends State<GearViewer>
   Widget build(BuildContext context) {
     final view = GestureDetector(
       onDoubleTap: _reset,
-      onTapUp:
-          (widget.onTriangleTap == null && widget.onSurfaceTap == null)
-              ? null
-              : (d) => _pick(d.localPosition),
+      onTapUp: (widget.onTriangleTap == null && widget.onSurfaceTap == null)
+          ? null
+          : (d) => _pick(d.localPosition),
       onScaleStart: (_) {
         _move.stop();
         _overlayAlpha = 1;
@@ -759,28 +850,40 @@ class _GearViewerState extends State<GearViewer>
           if (_pitch < -math.pi) _pitch += 2 * math.pi;
         }
       }),
-      child: CustomPaint(
-        painter: _ViewerPainter(
-            _scene!,
-            _normals,
-            _centres,
-            _radius,
-            _fx,
-            _fy,
-            _fz,
-            _yaw,
-            _pitch,
-            _zoom,
-            _pan,
-            _plateTris,
-            widget.color,
-            widget.highlight,
-            _vnormals,
-            _origin,
-            widget.overlay,
-            _overlayAlpha),
-        child: const SizedBox.expand(),
-      ),
+      child: _waiting
+          ? const Center(
+              child: SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: CircularProgressIndicator(strokeWidth: 2.5)))
+          : CustomPaint(
+              painter: _ViewerPainter(
+                  _scene!,
+                  _normals,
+                  _centres,
+                  _radius,
+                  _fx,
+                  _fy,
+                  _fz,
+                  _yaw,
+                  _pitch,
+                  _zoom,
+                  _pan,
+                  _plateTris,
+                  widget.color,
+                  widget.highlight,
+                  _vnormals,
+                  _origin,
+                  widget.overlay,
+                  _overlayAlpha,
+                  widget.partOf,
+                  widget.partColors,
+                  widget.hiddenParts,
+                  widget.cut,
+                  _bsp,
+                  widget.colors),
+              child: const SizedBox.expand(),
+            ),
     );
     return Container(
       height: widget.expand ? null : widget.height,
@@ -817,7 +920,45 @@ class _ViewerPainter extends CustomPainter {
       this.vnormals,
       this.origin,
       this.overlay,
-      this.overlayAlpha = 1]);
+      this.overlayAlpha = 1,
+      this.partOf,
+      this.partColors = const [],
+      this.hiddenParts = const {},
+      this.cut,
+      this.bsp,
+      this.colors]);
+
+  /// The colour of each triangle of the part given (0: the colour of its piece).
+  final Uint32List? colors;
+
+  /// The colour of a triangle of the drawn scene, as given or of its piece (without the highlight).
+  Color _colorOf(int i) {
+    if (i < plateTris) return const Color(0xFF3A4048);
+    final o = origin != null ? origin![i] : i - plateTris;
+    if (colors != null && o < colors!.length && colors![o] != 0) {
+      return Color(colors![o]);
+    }
+    final p = _part(i);
+    return p != null && partColors.isNotEmpty
+        ? partColors[p % partColors.length]
+        : partColor;
+  }
+
+  /// The tree that gives the triangles far to near (null: sorted by the depth of their centres).
+  final MeshBsp? bsp;
+
+  final List<double>? cut;
+
+  final Uint16List? partOf;
+  final List<Color> partColors;
+  final Set<int> hiddenParts;
+
+  /// The piece of a triangle of the drawn scene (null: no pieces, or the plate).
+  int? _part(int i) {
+    if (partOf == null || i < plateTris) return null;
+    final o = origin != null ? origin![i] : i - plateTris;
+    return o < partOf!.length ? partOf![o] : null;
+  }
 
   /// 0 (hidden) to 1: the overlay fades in at the end of a camera move.
   final double overlayAlpha;
@@ -853,65 +994,276 @@ class _ViewerPainter extends CustomPainter {
 
     final scale = math.min(size.width, size.height) * 0.46 / radius * zoom;
     final c = size.center(Offset.zero) + pan;
-    const light = (-0.35, 0.55, 0.76);
-    final order = <int>[];
-    final depth = Float32List(n);
-    final shade = Float32List(n);
-    for (var i = 0; i < n; i++) {
-      final (nx, ny, nz) = rot(normals[i * 3].toDouble(),
-          normals[i * 3 + 1].toDouble(), normals[i * 3 + 2].toDouble());
-      if (nz <= 0) continue; // faces turned away
-      if (i < plateTris && cp < 0)
-        continue; // seen from below, the plate would hide the part
-      final (_, _, dz) = rot(centres[i * 3].toDouble(),
-          centres[i * 3 + 1].toDouble(), centres[i * 3 + 2].toDouble());
-      // the plate is one big flat piece under the part: drawn first, not sorted with the small triangles
-      depth[i] = i < plateTris ? -1e9 : dz;
-      shade[i] = 0.28 +
-          0.72 * math.max(0, nx * light.$1 + ny * light.$2 + nz * light.$3);
-      order.add(i);
+    // With a section, every triangle crossing the plane is cut exactly on it (the kept part, 1 or 2 triangles): the edge of the cut is a
+    // straight line, as in a CAD section view. Without one, the triangles of the mesh are drawn as they are.
+    final v0 = mesh.tris;
+    var m = n;
+    Float32List pv = v0; // corner positions, 9 per drawn triangle
+    Float32List? pn = vnormals; // corner normals (smooth mode)
+    Int32List? src; // the triangle of the scene each drawn triangle comes from
+    // the outline of the cut: x, y, z, x, y, z per segment, and the piece of each segment (-1: none)
+    final segs = <double>[];
+    final segColor =
+        <int>[]; // the colour of the triangle each segment comes from
+    if (cut != null) {
+      final pnx = cut![0], pny = cut![1], pnz = cut![2], at = cut![3];
+      pv = Float32List(n * 18);
+      pn = vnormals != null ? Float32List(n * 18) : null;
+      src = Int32List(n * 2);
+      m = 0;
+      final d = List<double>.filled(3, 0);
+      final poly =
+          List<int>.filled(8, 0); // corner pairs (a, b) of the clipped polygon
+      final pt = List<double>.filled(8, 0); // and the place between them (0: a)
+      for (var i = 0; i < n; i++) {
+        var outN = 0;
+        if (i >= plateTris) {
+          for (var q = 0; q < 3; q++) {
+            final k = i * 9 + q * 3;
+            d[q] = pnx * v0[k] + pny * v0[k + 1] + pnz * v0[k + 2] - at;
+            if (d[q] > 0) outN++;
+          }
+        }
+        if (outN == 3) continue; // all cut away
+        if (outN == 0) {
+          // all kept
+          pv.setRange(m * 9, m * 9 + 9, v0, i * 9);
+          if (pn != null) pn.setRange(m * 9, m * 9 + 9, vnormals!, i * 9);
+          src[m++] = i;
+          continue;
+        }
+        // clip against the plane: keep the side d <= 0
+        var c = 0;
+        final cross = <int>[];
+        for (var q = 0; q < 3; q++) {
+          final r = (q + 1) % 3;
+          if (d[q] <= 0) {
+            poly[c * 2] = q;
+            poly[c * 2 + 1] = q;
+            pt[c++] = 0;
+          }
+          if ((d[q] <= 0) != (d[r] <= 0)) {
+            poly[c * 2] = q;
+            poly[c * 2 + 1] = r;
+            pt[c] = d[q] / (d[q] - d[r]);
+            cross.add(c++);
+          }
+        }
+        for (var f = 1; f + 1 < c; f++) {
+          for (final (slot, e) in [(0, 0), (1, f), (2, f + 1)]) {
+            final k = m * 9 + slot * 3; // corner [slot] of the drawn triangle
+            for (var q = 0; q < 3; q++) {
+              final ka = i * 9 + poly[e * 2] * 3 + q,
+                  kb = i * 9 + poly[e * 2 + 1] * 3 + q;
+              pv[k + q] = v0[ka] + (v0[kb] - v0[ka]) * pt[e];
+              if (pn != null) {
+                pn[k + q] =
+                    vnormals![ka] + (vnormals![kb] - vnormals![ka]) * pt[e];
+              }
+            }
+          }
+          src[m++] = i;
+        }
+        final hid = _part(i);
+        if (cross.length == 2 && (hid == null || !hiddenParts.contains(hid))) {
+          for (final e in cross) {
+            for (var q = 0; q < 3; q++) {
+              final ka = i * 9 + poly[e * 2] * 3 + q,
+                  kb = i * 9 + poly[e * 2 + 1] * 3 + q;
+              segs.add(v0[ka] + (v0[kb] - v0[ka]) * pt[e]);
+            }
+          }
+          segColor.add(_colorOf(i).toARGB32());
+        }
+      }
     }
-    order.sort((a, b) => depth[a].compareTo(depth[b])); // far to near
+    int from(int j) => src != null ? src[j] : j;
+    // the rotation, written out (hot loops: no records, no objects per triangle)
+    final r00 = cyw, r01 = -syw;
+    final r10 = syw * cp, r11 = cyw * cp, r12 = sp;
+    final r20 = -syw * sp, r21 = -cyw * sp, r22 = cp;
+    const lx = -0.35, ly = 0.55, lz = 0.76;
+    final visible = Int32List(m);
+    var nv = 0;
+    final depth = Float32List(m);
+    final shade = Float32List(m);
+    for (var j = 0; j < m; j++) {
+      final i = from(j);
+      final ax = normals[i * 3],
+          ay = normals[i * 3 + 1],
+          az = normals[i * 3 + 2];
+      final nz = ax * r20 + ay * r21 + az * r22;
+      if (nz <= 0) continue; // faces turned away are not drawn
+      final pp = _part(i);
+      if (pp != null && hiddenParts.contains(pp)) continue; // piece not shown
+      if (i < plateTris && cp < 0) {
+        continue; // seen from below, the plate would hide the part
+      }
+      final k = j * 9;
+      final mx = (pv[k] + pv[k + 3] + pv[k + 6]) / 3,
+          my = (pv[k + 1] + pv[k + 4] + pv[k + 7]) / 3,
+          mz = (pv[k + 2] + pv[k + 5] + pv[k + 8]) / 3;
+      // the plate is one big flat piece under the part: drawn first, not sorted with the small triangles
+      depth[j] = i < plateTris ? -1e9 : mx * r20 + my * r21 + mz * r22;
+      final nx = ax * r00 + ay * r01, ny = ax * r10 + ay * r11 + az * r12;
+      final l = nx * lx + ny * ly + nz * lz;
+      shade[j] = 0.28 + 0.72 * (l > 0 ? l : 0);
+      visible[nv++] = j;
+    }
+    var order = Int32List.sublistView(visible, 0, nv);
+    if (bsp != null && bsp!.count == n) {
+      // far to near from the tree, each triangle with its pieces left by the section
+      final vis = Uint8List(m);
+      for (var t = 0; t < nv; t++) {
+        vis[visible[t]] = 1;
+      }
+      final tree = bsp!.order(-sp * syw, -sp * cyw, cp);
+      final out = Int32List(nv);
+      var o = 0;
+      if (src == null) {
+        for (final i in tree) {
+          if (vis[i] != 0) out[o++] = i;
+        }
+      } else {
+        final start = Int32List(n)..fillRange(0, n, -1);
+        final cnt = Int32List(n);
+        for (var j = 0; j < m; j++) {
+          if (start[src[j]] < 0) start[src[j]] = j;
+          cnt[src[j]]++;
+        }
+        for (final i in tree) {
+          for (var j = start[i]; j >= 0 && j < start[i] + cnt[i]; j++) {
+            if (vis[j] != 0 && o < nv) out[o++] = j;
+          }
+        }
+      }
+      order = Int32List.sublistView(out, 0, o);
+    } else {
+      final list = order.toList()
+        ..sort((a, b) => depth[a].compareTo(depth[b])); // far to near
+      order = Int32List.fromList(list);
+    }
     final pos = Float32List(order.length * 6);
     final col = Int32List(order.length * 3);
-    final v = mesh.tris;
-    int shaded(Color base, double s) => Color.fromARGB(
-            255,
-            ((base.r * 255) * s + 26).round().clamp(0, 255),
-            ((base.g * 255) * s + 26).round().clamp(0, 255),
-            ((base.b * 255) * s + 26).round().clamp(0, 255))
-        .toARGB32();
+    // the base colour of each piece / element as an int, then shaded with int arithmetic
+    int shaded(int base, double s) {
+      final r = (((base >> 16) & 255) * s + 26).round(),
+          g = (((base >> 8) & 255) * s + 26).round(),
+          b = ((base & 255) * s + 26).round();
+      return 0xFF000000 |
+          ((r > 255 ? 255 : r) << 16) |
+          ((g > 255 ? 255 : g) << 8) |
+          (b > 255 ? 255 : b);
+    }
+
+    final partInt = partColor.toARGB32();
+    final partInts = [for (final c in partColors) c.toARGB32()];
+    int baseOf(int i) {
+      if (i < plateTris) return 0xFF3A4048;
+      final o = origin != null ? origin![i] : i - plateTris;
+      if (highlight != null && highlight!.contains(o)) return 0xFFFF9800;
+      if (colors != null && o < colors!.length && colors![o] != 0) {
+        return colors![o];
+      }
+      final p = _part(i);
+      return p != null && partInts.isNotEmpty
+          ? partInts[p % partInts.length]
+          : partInt;
+    }
+
+    final ox = c.dx, oy = c.dy;
     for (var t = 0; t < order.length; t++) {
-      final i = order[t];
-      final base = i < plateTris
-          ? const Color(0xFF3A4048)
-          : (highlight != null &&
-                  highlight!
-                      .contains((origin != null ? origin![i] : i - plateTris))
-              ? const Color(0xFFFF9800)
-              : partColor);
-      final flat = shade[i];
+      final j = order[t], i = from(j);
+      final base = baseOf(i);
+      final flat = shade[j];
+      final b = t * 6;
       for (var q = 0; q < 3; q++) {
-        final k = i * 9 + q * 3;
-        final (x, y, _) = rot(v[k] - cx, v[k + 1] - cy, v[k + 2] - cz);
-        pos[t * 6 + q * 2] = (c.dx + x * scale);
-        pos[t * 6 + q * 2 + 1] = (c.dy - y * scale);
-        if (vnormals != null) {
-          final (nx, ny, nz) = rot(vnormals![k].toDouble(),
-              vnormals![k + 1].toDouble(), vnormals![k + 2].toDouble());
-          col[t * 3 + q] = shaded(
-              base,
-              0.28 +
-                  0.72 *
-                      math.max(
-                          0, nx * light.$1 + ny * light.$2 + nz * light.$3));
+        final k = j * 9 + q * 3;
+        final x = pv[k] - cx, y = pv[k + 1] - cy, z = pv[k + 2] - cz;
+        pos[b + q * 2] = ox + (x * r00 + y * r01) * scale;
+        pos[b + q * 2 + 1] = oy - (x * r10 + y * r11 + z * r12) * scale;
+        if (pn != null) {
+          final ax = pn[k], ay = pn[k + 1], az = pn[k + 2];
+          final l = (ax * r00 + ay * r01) * lx +
+              (ax * r10 + ay * r11 + az * r12) * ly +
+              (ax * r20 + ay * r21 + az * r22) * lz;
+          col[t * 3 + q] = shaded(base, 0.28 + 0.72 * (l > 0 ? l : 0));
         } else {
           col[t * 3 + q] = shaded(base, flat);
+        }
+      }
+      // a little wider (0.4 px from its middle), so that no crack shows between two triangles side by side
+      final mx = (pos[b] + pos[b + 2] + pos[b + 4]) / 3,
+          my = (pos[b + 1] + pos[b + 3] + pos[b + 5]) / 3;
+      for (var q = 0; q < 3; q++) {
+        final dx = pos[b + q * 2] - mx, dy = pos[b + q * 2 + 1] - my;
+        final l = math.sqrt(dx * dx + dy * dy);
+        if (l > 1e-6) {
+          pos[b + q * 2] += dx / l * 0.4;
+          pos[b + q * 2 + 1] += dy / l * 0.4;
         }
       }
     }
     final vertices = ui.Vertices.raw(ui.VertexMode.triangles, pos, colors: col);
     canvas.drawVertices(vertices, BlendMode.srcOver, Paint());
+    if (cut != null && segs.isNotEmpty) {
+      // The cut face, as in a CAD section view: the segments where the plane cuts the triangles are joined into closed outlines and
+      // filled (holes stay open). Seen from the cut side, the plane is in front of everything kept, so it is drawn last; seen from
+      // the other side, the part hides it.
+      final (_, _, fz) = rot(cut![0], cut![1], cut![2]);
+      if (fz > 0) {
+        // e: segment * 2 + end
+        Offset at(int e) {
+          final k = e * 3;
+          final (x, y, _) =
+              rot(segs[k] - cx, segs[k + 1] - cy, segs[k + 2] - cz);
+          return Offset(c.dx + x * scale, c.dy - y * scale);
+        }
+
+        // the same point, met from the two triangles of an edge, rounded to 1/100 mm
+        String key(int e) =>
+            '${(segs[e * 3] * 100).round()},${(segs[e * 3 + 1] * 100).round()},${(segs[e * 3 + 2] * 100).round()}';
+        final line = Paint()
+          ..color = const Color(0xFF15181C)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..strokeJoin = StrokeJoin.round;
+        // one cut face per colour: each element of a piece keeps its colour on the cut
+        for (final p in {...segColor}) {
+          final ends = <String, List<int>>{};
+          for (var g = 0; g < segColor.length; g++) {
+            if (segColor[g] != p) continue;
+            (ends[key(g * 2)] ??= []).add(g * 2);
+            (ends[key(g * 2 + 1)] ??= []).add(g * 2 + 1);
+          }
+          final used = <int>{};
+          final path = Path()..fillType = PathFillType.evenOdd;
+          for (var g = 0; g < segColor.length; g++) {
+            if (segColor[g] != p || used.contains(g)) continue;
+            final start = at(g * 2);
+            path.moveTo(start.dx, start.dy);
+            var end = g * 2 + 1;
+            used.add(g);
+            while (true) {
+              final o = at(end);
+              path.lineTo(o.dx, o.dy);
+              final next = ends[key(end)]
+                  ?.where((e) => !used.contains(e ~/ 2))
+                  .firstOrNull;
+              if (next == null) break;
+              used.add(next ~/ 2);
+              end = next ^ 1; // the other end of the next segment
+            }
+            path.close();
+          }
+          final base = Color(p);
+          // lighter than the faces of the piece, as in a CAD section view: the cut face stands out
+          canvas.drawPath(
+              path, Paint()..color = Color.lerp(base, Colors.white, 0.45)!);
+          canvas.drawPath(path, line);
+        }
+      }
+    }
     if (overlay != null && overlayAlpha > 0) {
       if (overlayAlpha < 1) {
         canvas.saveLayer(Offset.zero & size,

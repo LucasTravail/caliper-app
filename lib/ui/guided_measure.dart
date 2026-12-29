@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../ble/caliper_client.dart';
+import 'connection_chip.dart' show showCaliperSheet;
 import '../ble/caliper_protocol.dart';
 import '../models/measurement.dart';
 
@@ -13,7 +14,11 @@ class GuidedItem {
       required this.title,
       required this.how,
       required this.diagram,
-      this.input});
+      this.input,
+      this.fill = false});
+
+  /// A question whose answer takes the whole screen (a picture with it): not in a list that scrolls.
+  final bool fill;
 
   final String letter;
   final String title;
@@ -277,6 +282,36 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
     );
   }
 
+  /// Not connected: one big button that connects (several found: the sheet to choose one).
+  Widget _connectButton(BuildContext context) {
+    final s = _client.state;
+    final busy = s == LinkState.scanning || s == LinkState.connecting;
+    return SizedBox(
+      width: double.infinity,
+      height: 52,
+      child: FilledButton.icon(
+        onPressed: busy
+            ? null
+            : s == LinkState.choosing
+                ? () => showCaliperSheet(context, _client)
+                : _client.connect,
+        icon: busy
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.bluetooth_searching),
+        label: Text(
+            busy
+                ? 'Recherche du Caliper...'
+                : s == LinkState.choosing
+                    ? 'Choisir le Caliper'
+                    : 'Connecter le Caliper',
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+      ),
+    );
+  }
+
   Widget _stepTitle(BuildContext context, GuidedItem item) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -289,6 +324,26 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
 
   Widget _questionStep(BuildContext context) {
     final item = widget.items[_i];
+    if (item.fill) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _stepTitle(context, item),
+            const SizedBox(height: 8),
+            Expanded(child: item.input!(context)),
+            const SizedBox(height: 8),
+            FilledButton(
+              onPressed: _next,
+              child: Text(_i == _n - 1 ? 'Terminer' : 'Suivant'),
+            ),
+            if (_i > 0)
+              TextButton(onPressed: _previous, child: const Text('Precedent')),
+          ],
+        ),
+      );
+    }
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -309,113 +364,138 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
   Widget _measureStep(BuildContext context, Measurement? live) {
     final item = widget.items[_i];
     final guided = _client.guided;
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        _stepTitle(context, item),
-        const SizedBox(height: 8),
-        item.diagram(context),
-        const SizedBox(height: 8),
-        Text(item.how),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                Text(
-                  live == null
-                      ? 'Caliper non connecte'
-                      : '${live.mm.toStringAsFixed(2)} mm',
-                  style: Theme.of(context).textTheme.headlineMedium,
-                ),
-                if (guided) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    _cancelled
-                        ? 'Mesure annulee sur le Caliper.'
-                        : 'Mesurez ${item.letter}, puis appuyez sur le bouton principal du Caliper pour capturer.',
-                    textAlign: TextAlign.center,
-                  ),
-                  if (_cancelled)
-                    TextButton(
-                      onPressed: () {
-                        setState(() => _cancelled = false);
-                        _request(zeroFirst: false);
-                      },
-                      child: const Text('Relancer la mesure'),
-                    ),
-                  if (_client.state == LinkState.demo)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: FilledButton.tonalIcon(
-                        onPressed: _client.demoMainButton,
-                        icon: const Icon(Icons.radio_button_checked),
-                        label: const Text('Bouton principal (demo) : capturer'),
+    // all on one screen: the picture takes the room left, so that turning the part does not move the page; only the controls
+    // below scroll, if they do not fit (keyboard open, manual entry open)
+    return LayoutBuilder(
+      builder: (context, room) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _stepTitle(context, item),
+            const SizedBox(height: 8),
+            Expanded(child: Center(child: item.diagram(context))),
+            const SizedBox(height: 8),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: room.maxHeight * 0.55),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(item.how),
+                    const SizedBox(height: 12),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          children: [
+                            if (live == null)
+                              _connectButton(context)
+                            else
+                              Text(
+                                '${live.mm.toStringAsFixed(2)} mm',
+                                style:
+                                    Theme.of(context).textTheme.headlineMedium,
+                              ),
+                            if (guided) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                _cancelled
+                                    ? 'Mesure annulee sur le Caliper.'
+                                    : 'Mesurez ${item.letter}, puis appuyez sur le bouton principal du Caliper pour capturer.',
+                                textAlign: TextAlign.center,
+                              ),
+                              if (_cancelled)
+                                TextButton(
+                                  onPressed: () {
+                                    setState(() => _cancelled = false);
+                                    _request(zeroFirst: false);
+                                  },
+                                  child: const Text('Relancer la mesure'),
+                                ),
+                              if (_client.state == LinkState.demo)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: FilledButton.tonalIcon(
+                                    onPressed: _client.demoMainButton,
+                                    icon:
+                                        const Icon(Icons.radio_button_checked),
+                                    label: const Text(
+                                        'Bouton principal (demo) : capturer'),
+                                  ),
+                                ),
+                            ] else if (live != null)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 8),
+                                child: Text(
+                                  'Capture au bouton du Caliper : disponible apres la mise a jour du firmware. En attendant, utilisez le bouton ci-dessous.',
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                ] else if (live != null)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8),
-                    child: Text(
-                      'Capture au bouton du Caliper : disponible apres la mise a jour du firmware. En attendant, utilisez le bouton ci-dessous.',
-                      textAlign: TextAlign.center,
+                    ExpansionTile(
+                      key: ValueKey('manual$_i$guided'),
+                      initiallyExpanded: !guided,
+                      title:
+                          const Text('Capturer a l\'ecran ou saisir a la main'),
+                      children: [
+                        FilledButton.icon(
+                          onPressed: live == null
+                              ? null
+                              : () => setState(() =>
+                                  _manual.text = live.mm.toStringAsFixed(2)),
+                          icon: const Icon(Icons.straighten),
+                          label: const Text('Prendre la valeur du Caliper'),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _manual,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: InputDecoration(
+                              labelText: '${item.letter} en mm',
+                              border: const OutlineInputBorder()),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
                     ),
-                  ),
-              ],
+                    const SizedBox(height: 8),
+                    FilledButton(
+                      onPressed: () {
+                        final typed =
+                            double.tryParse(_manual.text.replaceAll(',', '.'));
+                        if (typed != null) _values[_i] = typed;
+                        _next();
+                      },
+                      child: Text(_i == _n - 1 ? 'Terminer' : 'Suivant'),
+                    ),
+                    if (_i > 0)
+                      TextButton(
+                          onPressed: _previous, child: const Text('Precedent')),
+                    TextButton.icon(
+                      onPressed: () {
+                        setState(() {
+                          _zeroFor = _i;
+                          _i = -1;
+                          _cancelled = false;
+                          _sawMove = false;
+                        });
+                        _request(zeroFirst: true);
+                      },
+                      icon: const Icon(Icons.restart_alt),
+                      label: const Text('Remise a zero du Caliper'),
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ),
-        ),
-        ExpansionTile(
-          key: ValueKey('manual$_i$guided'),
-          initiallyExpanded: !guided,
-          title: const Text('Capturer a l\'ecran ou saisir a la main'),
-          children: [
-            FilledButton.icon(
-              onPressed: live == null
-                  ? null
-                  : () =>
-                      setState(() => _manual.text = live.mm.toStringAsFixed(2)),
-              icon: const Icon(Icons.straighten),
-              label: const Text('Prendre la valeur du Caliper'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _manual,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                  labelText: '${item.letter} en mm',
-                  border: const OutlineInputBorder()),
-            ),
-            const SizedBox(height: 8),
           ],
         ),
-        const SizedBox(height: 8),
-        FilledButton(
-          onPressed: () {
-            final typed = double.tryParse(_manual.text.replaceAll(',', '.'));
-            if (typed != null) _values[_i] = typed;
-            _next();
-          },
-          child: Text(_i == _n - 1 ? 'Terminer' : 'Suivant'),
-        ),
-        if (_i > 0)
-          TextButton(onPressed: _previous, child: const Text('Precedent')),
-        TextButton.icon(
-          onPressed: () {
-            setState(() {
-              _zeroFor = _i;
-              _i = -1;
-              _cancelled = false;
-              _sawMove = false;
-            });
-            _request(zeroFirst: true);
-          },
-          icon: const Icon(Icons.restart_alt),
-          label: const Text('Remise a zero du Caliper'),
-        ),
-      ],
+      ),
     );
   }
 }

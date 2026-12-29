@@ -107,7 +107,8 @@ class _GearPageState extends State<GearPage> {
     'M8': 6.8,
   };
   double? _betaKnown;
-  bool _measureAngle = false; // helix angle measured from the imprint of the teeth
+  bool _measureAngle =
+      false; // helix angle measured from the imprint of the teeth
   bool _leftHand = false; // hand of the helix
 
   /// The teeth the AI pointed at on one photo (positions as fractions of the picture), to be checked by the user.
@@ -327,10 +328,7 @@ class _GearPageState extends State<GearPage> {
   void _startMeasures() {
     setState(() {
       _measures = gearMeasures(
-          z: _z,
-          hub: _hub,
-          key: _keyway,
-          shift: _helical && _measureAngle);
+          z: _z, hub: _hub, key: _keyway, shift: _helical && _measureAngle);
       _stage = _Stage.measure;
     });
   }
@@ -473,10 +471,8 @@ class _GearPageState extends State<GearPage> {
               trailing: const Icon(Icons.chevron_right),
               onTap: () async {
                 await Navigator.of(context).push(MaterialPageRoute<void>(
-                    builder: (_) =>
-                        LibraryPage(
-                            client: widget.client,
-                            filter: LibraryFilter.gears)));
+                    builder: (_) => LibraryPage(
+                        client: widget.client, filter: LibraryFilter.gears)));
                 if (mounted) setState(() {});
               },
             ),
@@ -966,8 +962,7 @@ class _GearPageState extends State<GearPage> {
           onChanged: (v) => setState(() => _keyway = v),
         ),
         if (_helical) ...[
-          Text('Angle d\'helice',
-              style: text.titleSmall),
+          Text('Angle d\'helice', style: text.titleSmall),
           const SizedBox(height: 4),
           Wrap(
             spacing: 8,
@@ -1041,7 +1036,9 @@ class _GearPageState extends State<GearPage> {
         children: [
           Row(
             children: [
-              Expanded(child: Text('Vis de blocage sur l\'arbre', style: text.titleSmall)),
+              Expanded(
+                  child: Text('Vis de blocage sur l\'arbre',
+                      style: text.titleSmall)),
               IconButton(
                 onPressed: _screwCount > 0
                     ? () => setState(() => _screwCount--)
@@ -1148,7 +1145,8 @@ class _GearPageState extends State<GearPage> {
     final shift = _val(GearDim.shift), faceMm = _val(GearDim.face);
     double? betaMeasured;
     if (_helical && shift != null && faceMm != null && faceMm > 0) {
-      betaMeasured = helixAngleFromShift(shift: shift, faceWidth: faceMm, z: _z);
+      betaMeasured =
+          helixAngleFromShift(shift: shift, faceWidth: faceMm, z: _z);
       betaKnown = snapHelixAngle(betaMeasured);
     }
     final tip = tipRaw * oddToothCorrection(_z);
@@ -1219,7 +1217,8 @@ class _GearPageState extends State<GearPage> {
                     ButtonSegment(value: true, label: Text('Gauche')),
                   ],
                   selected: {_leftHand},
-                  onSelectionChanged: (s) => setState(() => _leftHand = s.first),
+                  onSelectionChanged: (s) =>
+                      setState(() => _leftHand = s.first),
                 ),
               ),
             ],

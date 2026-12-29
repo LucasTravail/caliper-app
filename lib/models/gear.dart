@@ -164,11 +164,15 @@ class GearSpec {
     final n = screwCount!, rs = screwDia! / 2;
     final rIn = bore / 2, rOut = hubDia! / 2;
     if (n > 8 || rs * 2 + 1 > hubLen! || rs >= rIn * 0.9) return false;
-    final half = math.asin(rs / rIn); // angular half width of the hole on the bore wall
+    final half =
+        math.asin(rs / rIn); // angular half width of the hole on the bore wall
     final keyHalf = hasKey ? math.asin(keyWidth! / 2 / rIn) : 0.0;
-    final room = n == 2 ? math.pi / 4 : math.pi / n - keyHalf; // to the next hole, or to the keyway
+    final room = n == 2
+        ? math.pi / 4
+        : math.pi / n - keyHalf; // to the next hole, or to the keyway
     return rOut - rIn >= 1 && half * 1.15 < room && half < 1.2;
   }
+
   /// Problems that make the part impossible to draw, empty if fine.
   List<String> problems() {
     final out = <String>[];
@@ -182,7 +186,8 @@ class GearSpec {
           'La rainure ne correspond pas : verifiez sa largeur et la cote sous clavette.');
     }
     if (wantsScrews && hasHub && !hasScrews) {
-      out.add('Les trous de vis ne rentrent pas : il faut un moyeu assez long, moins de trous ou un trou plus petit.');
+      out.add(
+          'Les trous de vis ne rentrent pas : il faut un moyeu assez long, moins de trous ou un trou plus petit.');
     }
     return out;
   }
@@ -373,7 +378,8 @@ void _cap(_Tris t, List<Offset> outer, List<Offset> inner, double z, bool up) {
 GearMesh buildGearMesh(GearSpec g, {int steps = 8}) {
   final t = _Tris();
   final outline = gearOutline(g, steps: steps);
-  final layers = g.twist == 0 ? 1 : (_deg(g.twist.abs()) / 2.5).ceil().clamp(6, 40);
+  final layers =
+      g.twist == 0 ? 1 : (_deg(g.twist.abs()) / 2.5).ceil().clamp(6, 40);
   const m = 64;
   final bore = g.bore >= 0.5 ? gearBoreRing(g, m) : <Offset>[];
   final hub = g.hasHub ? _circle(g.hubDia! / 2, m) : null;
@@ -387,7 +393,8 @@ GearMesh buildGearMesh(GearSpec g, {int steps = 8}) {
         t, rings[k], b * k / layers, rings[k + 1], b * (k + 1) / layers, true);
   }
   _cap(t, outline, bore, 0, false);
-  _cap(t, rings[layers], hub ?? bore, b, true);  if (hub != null) {
+  _cap(t, rings[layers], hub ?? bore, b, true);
+  if (hub != null) {
     _cap(t, hub, bore, h, true);
   }
   final radial = g.hasScrews && bore.isNotEmpty && hub != null;
@@ -491,19 +498,23 @@ void _screwWalls(_Tris t, GearSpec g, List<Offset> bore, List<Offset> hub,
       i = e + 1;
     }
   }
+
   strip(bore, 0, h, a0b, rIn, false);
   strip(hub, b, h, a0h, rOut, true);
   // the tunnels: from the outline on the bore to the outline on the hub, facing the axis of the hole
   for (final theta in g.screwAngles) {
     for (var i = 0; i < k; i++) {
       final j = (i + 1) % k;
-      final p0 = corner(i, theta, rIn, a0b).$2, p1 = corner(j, theta, rIn, a0b).$2;
-      final q0 = corner(i, theta, rOut, a0h).$2, q1 = corner(j, theta, rOut, a0h).$2;
+      final p0 = corner(i, theta, rIn, a0b).$2,
+          p1 = corner(j, theta, rIn, a0b).$2;
+      final q0 = corner(i, theta, rOut, a0h).$2,
+          q1 = corner(j, theta, rOut, a0h).$2;
       t.add(p0, q0, p1);
       t.add(p1, q0, q1);
     }
   }
 }
+
 /// Binary STL (units are whatever the receiving software assumes: say millimetres when importing).
 Uint8List writeBinaryStl(GearMesh mesh, {String header = 'Caliper gear'}) {
   final n = mesh.count;
@@ -723,10 +734,7 @@ class GearMeasure {
 /// The dimensions to measure with the Caliper, named A, B, C... The root diameter needs an even number of teeth (two gaps
 /// face to face); the hub only if the gear has one.
 List<GearMeasure> gearMeasures(
-    {required int z,
-    required bool hub,
-    bool key = false,
-    bool shift = false}) {
+    {required int z, required bool hub, bool key = false, bool shift = false}) {
   final out = <GearMeasure>[];
   void add(GearDim d, String title, String how) =>
       out.add(GearMeasure(String.fromCharCode(65 + out.length), d, title, how));

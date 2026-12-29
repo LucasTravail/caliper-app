@@ -9,11 +9,13 @@ class NetworkArt extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
-    Widget label(String t) => Text(t, style: Theme.of(context).textTheme.bodySmall);
+    Widget label(String t) =>
+        Text(t, style: Theme.of(context).textTheme.bodySmall);
     return Container(
       height: 150,
       decoration: BoxDecoration(
-          color: const Color(0xFF101418), borderRadius: BorderRadius.circular(14)),
+          color: const Color(0xFF101418),
+          borderRadius: BorderRadius.circular(14)),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
@@ -116,7 +118,8 @@ class ScreenMock extends StatelessWidget {
       decoration: BoxDecoration(
         color: on ? c.primary.withValues(alpha: 0.22) : const Color(0xFF181B20),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: on ? c.primary : Colors.transparent, width: 2),
+        border:
+            Border.all(color: on ? c.primary : Colors.transparent, width: 2),
       ),
       child: Row(children: [
         Expanded(
@@ -140,7 +143,9 @@ class ScreenMock extends StatelessWidget {
         if (r.value != null)
           Text(r.value!,
               style: const TextStyle(
-                  color: Colors.white54, fontFamily: 'monospace', fontSize: 13)),
+                  color: Colors.white54,
+                  fontFamily: 'monospace',
+                  fontSize: 13)),
         if (on)
           Padding(
             padding: const EdgeInsets.only(left: 8),

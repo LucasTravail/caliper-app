@@ -4,4 +4,5 @@ analyzer:
     - android/**
     - ios/**
     - windows/**
+    - test_lab/**
 include: package:flutter_lints/flutter.yaml

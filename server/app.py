@@ -18,6 +18,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import bambu_slicer
 import cad_ai
 from caliper_hub import CaliperHub
 
@@ -63,6 +64,7 @@ class Msg(BaseModel):
 class CadRequest(BaseModel):
     messages: list[Msg] = Field(min_length=1, max_length=400)  # une longue conversation est raccourcie (trim_history), pas refusee
     code: str | None = Field(default=None, max_length=30000)
+    ref_code: str | None = Field(default=None, max_length=30000)  # the model of the real object, sent until the part exists
     images: list[str] = Field(default_factory=list, max_length=4)  # base64 JPEG / PNG / WEBP, sent with the last message
 
 
@@ -107,7 +109,7 @@ def cad(req: CadRequest, tok: str = Depends(who)):
             raise HTTPException(400, "Image illisible.")
         if any(len(i) > 4_000_000 for i in imgs):
             raise HTTPException(413, "Image trop lourde (4 Mo maximum).")
-        return cad_ai.design(client(), trim_history(req.messages), req.code, imgs)
+        return cad_ai.design(client(), trim_history(req.messages), req.code, imgs, req.ref_code)
     except ValueError as e:
         raise HTTPException(400, str(e))
     except RuntimeError as e:
@@ -147,6 +149,68 @@ def run(req: RunRequest, tok: str = Depends(who)):
         raise HTTPException(422, r.get("error", "erreur"))
     return {"code": req.code, "volume": r["volume"], "bbox": r["bbox"], "solids": r["solids"],
             "stl_b64": base64.b64encode(r["stl"]).decode(), "step_b64": base64.b64encode(r["step"]).decode()}
+
+
+# ---- slicing with Bambu Studio (the official Bambu Lab profiles) ----
+
+@app.get("/slicer/filaments")
+def slicer_filaments(model: str, nozzle: float = 0.4, tok: str = Depends(who)):
+    try:
+        return {"filaments": bambu_slicer.filaments(model, nozzle),
+                "processes": [p for p in bambu_slicer.processes(model, nozzle) if "Support" not in p["name"]]}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+class SlicePiece(BaseModel):
+    name: str = Field(default="piece", max_length=80)
+    stl_b64: str = Field(max_length=60_000_000)
+
+
+class SliceRequest(BaseModel):
+    model: str = Field(max_length=10)
+    nozzle: float = 0.4
+    parts: list[SlicePiece] = Field(min_length=1, max_length=40)
+    filament: str | None = Field(default=None, max_length=120)  # a profile name from /slicer/filaments
+    info_idx: str = Field(default="", max_length=20)            # else the AMS spool: tray_info_idx (GFA00...)
+    type: str = Field(default="", max_length=20)                # and its type, for the Generic fallback
+    colour: str | None = Field(default=None, max_length=9)
+    layer: float | None = Field(default=None, ge=0.04, le=1.0)
+    walls: int | None = Field(default=None, ge=1, le=20)
+    infill: int | None = Field(default=None, ge=0, le=100)
+    supports: bool = False
+    plate: str | None = Field(default=None, max_length=30)  # Textured PEI Plate, Cool Plate...
+    thumb_b64: str | None = Field(default=None, max_length=3_000_000)        # the part drawn by the phone, PNG 512 x 512
+    thumb_small_b64: str | None = Field(default=None, max_length=600_000)    # and 128 x 128
+
+
+@app.post("/slice")
+def slice_(req: SliceRequest, tok: str = Depends(who)):
+    now = time.time()
+    q = _hits["slice:" + tok]
+    while q and q[0] < now - 3600:
+        q.popleft()
+    if len(q) >= RATE_PER_HOUR:
+        raise HTTPException(429, "Trop de demandes cette heure-ci.")
+    q.append(now)
+    try:
+        parts = [(p.name, base64.b64decode(p.stl_b64, validate=True)) for p in req.parts]
+        thumb = base64.b64decode(req.thumb_b64, validate=True) if req.thumb_b64 else None
+        small = base64.b64decode(req.thumb_small_b64, validate=True) if req.thumb_small_b64 else None
+    except Exception:
+        raise HTTPException(400, "Fichier STL illisible.")
+    try:
+        r = bambu_slicer.slice_parts(parts, req.model, req.nozzle, req.filament, req.info_idx, req.type,
+                                     req.colour, req.layer, req.walls, req.infill, req.supports, req.plate,
+                                     thumb, small)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except RuntimeError as e:
+        raise HTTPException(422, str(e))
+    out = {k: v for k, v in r.items() if k not in ("file", "png")}
+    out["file_b64"] = base64.b64encode(r["file"]).decode()
+    out["png_b64"] = base64.b64encode(r["png"]).decode()
+    return out
 
 
 def _pid(pid: str) -> str:

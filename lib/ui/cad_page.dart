@@ -15,14 +15,18 @@ import '../models/box_project.dart';
 import '../models/cad_files.dart';
 import '../models/face_pick.dart';
 import '../models/mesh_measure.dart';
+import '../models/mesh_parts.dart';
 import '../models/gear.dart' show GearMesh;
-import 'connection_chip.dart';
+import '../printer/printer_client.dart';
+import '../printer/slicer.dart' show SlicePart;
+import 'print_page.dart';
 import 'dictation.dart';
 import 'figure_diagram.dart';
 import 'guided_measure.dart';
+import 'choice_answer.dart';
 import 'gear_details.dart' show safeFileName, shareBytes;
 import 'gear_widgets.dart' show GearViewer, renderMeshPng;
-import 'linea_brand.dart' show kLineaBlue;
+import 'linea_brand.dart' show kLineaBlue, kPartColors;
 import 'ref_diagram.dart';
 import 'library_page.dart' show deleteProjectAsk;
 import 'ai_model_picker.dart' show usd;
@@ -40,7 +44,11 @@ class _Bubble {
 /// "CAO par IA": the user describes a part (text, voice, photos), the server (Claude + CadQuery) builds it as a real solid.
 /// The part can be turned, faces can be picked to say "this one", the chat goes on to change it, and it is kept in the library.
 class CadPage extends StatefulWidget {
-  const CadPage({super.key, this.project, this.client, this.network});
+  const CadPage(
+      {super.key, this.project, this.client, this.network, this.printer});
+
+  /// The 3D printer, to print the part from here.
+  final PrinterClient? printer;
 
   /// The caliper, to answer the assistant's questions by measuring (without it the values are typed).
   final CaliperClient? client;
@@ -67,6 +75,9 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
   final _input = TextEditingController();
   final _inputScroll = ScrollController();
   final _scroll = ScrollController();
+
+  /// A project opened from the library: the chat shows its last messages, not the first ones (done once the list is laid out).
+  bool _endPending = false;
   final _name = TextEditingController();
   final _log = <_Bubble>[];
 
@@ -74,6 +85,11 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
   double _spent = 0;
   final _history = <Map<String, dynamic>>[];
   final _photos = <Uint8List>[];
+
+  /// Photos of an object: at least 3 (several angles, so that the assistant can place everything in 3D), 4 at most.
+  static const minPhotos = 3, maxPhotos = 4;
+  int get _photosMissing =>
+      _photos.isEmpty ? 0 : math.max(0, minPhotos - _photos.length);
   final _faces = <FaceInfo>[];
   late final Dictation _dictation;
   String _id = DateTime.now().microsecondsSinceEpoch.toString();
@@ -86,13 +102,25 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
   Set<int> _faceTris = {};
 
   /// "Mesurer": what the user touched (up to two things), and whether a tap takes an edge or a face.
-  bool _measuring = false, _edgeMode = true;
+  bool _measuring = false;
+
+  /// What a tap takes in the measure mode: a face (by default), an edge, or a face whose area is noted.
+  _Pick _pick = _Pick.face;
+  bool get _edgeMode => _pick == _Pick.edge;
+
+  /// The faces whose area is shown on the part (A, B, C...).
+  final _areas = <MeasureItem>[];
+
+  /// The 3D view takes the whole page (the chat is hidden).
+  bool _full = false;
   final _measured = <MeasureItem>[];
   String? _error;
   List<CadQuestion> _questions = [];
 
   /// The model of the real object the questions are about (each measure is drawn on it); null if the assistant gave none.
   GearMesh? _ref;
+  Uint32List?
+      _refColors; // the colour of each triangle of the model of the real object (null: none)
   final _answers = <String, TextEditingController>{};
   final _choices = <String, String>{};
 
@@ -135,6 +163,10 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
     _nameAuto = false;
     _thumb = p.thumb;
     _code = p.cadCode;
+    _partNames = p.partNames;
+    _partTris = p.partTris;
+    _colors = p.colors;
+    _partRef = p.partRef;
     _history.addAll(p.history);
     for (final l in p.log) {
       _log.add(_Bubble(l['u'] == true, (l['t'] ?? '').toString(),
@@ -144,13 +176,19 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
     final f = await CadFiles.read(p.id);
     if (!mounted) return;
     if (f != null) _show(f.stl, f.step);
-    setState(() {});
+    setState(() => _endPending = true);
   }
 
   void _show(Uint8List stl, Uint8List step) {
     _stl = stl;
     _step = step;
     _mesh = parseBinaryStl(stl);
+    _hidden.clear();
+    _partsOpen = false;
+    _cutting = false;
+    _cutPick = false;
+    _cutNormal = null;
+    if (_cutAxis == 3) _cutAxis = 2;
     _clearFaces();
   }
 
@@ -178,6 +216,10 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
       spent: _spent,
       thumb: _thumb,
       cadCode: code,
+      partNames: _partNames,
+      partTris: _partTris,
+      colors: _colors,
+      partRef: _partRef,
     ));
   }
 
@@ -235,6 +277,24 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
     final mesh = _mesh;
     if (mesh == null || !_measuring) return;
     final face = faceAround(mesh, tri);
+    if (_pick == _Pick.area) {
+      setState(() {
+        final at = _areas.indexWhere((m) => m.triangles.contains(tri));
+        if (at >= 0) {
+          _areas.removeAt(at); // touched again: taken away
+        } else if (_areas.length < 8) {
+          _areas.add(MeasureItem.face(
+              area: face.area,
+              planar: face.planar,
+              normal: face.normal,
+              size: face.size,
+              centre: face.centre,
+              triangles: face.tris));
+        }
+        _faceTris = {for (final m in _areas) ...m.triangles};
+      });
+      return;
+    }
     MeasureItem? item;
     if (_edgeMode) {
       item = edgeNear(MeshTopo.of(mesh), face.tris, point);
@@ -245,13 +305,17 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
           normal: face.normal,
           size: face.size,
           centre: face.centre,
-          triangles: face.tris);
+          triangles: face.tris,
+          cylinder: face.planar ? null : fitCylinder(mesh, face.tris));
     }
     if (item == null) return;
     setState(() {
       if (_measured.length >= 2) _measured.removeAt(0);
       _measured.add(item!);
-      _faceTris = {for (final m in _measured) if (m.isFace) ...m.triangles};
+      _faceTris = {
+        for (final m in _measured)
+          if (m.isFace) ...m.triangles
+      };
     });
   }
 
@@ -283,78 +347,793 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
             ..strokeJoin = StrokeJoin.round
             ..strokeCap = StrokeCap.round);
     }
+    if (_measured.length == 2) {
+      final d = measureOf(_measured[0], _measured[1], _kind);
+      // the X, Y and Z parts of the dimension, each in its colour, as legs from one end to the other
+      if (!d.text.endsWith('°')) {
+        var at = d.a;
+        for (var q = 0; q < 3; q++) {
+          final step = d.b[q] - d.a[q];
+          if (step.abs() < 0.01) continue;
+          final to = [...at]..[q] = at[q] + step;
+          canvas.drawLine(
+              project(at[0], at[1], at[2]),
+              project(to[0], to[1], to[2]),
+              Paint()
+                ..color = _axisColors[q]
+                ..strokeWidth = 1.6
+                ..strokeCap = StrokeCap.round);
+          at = to;
+        }
+      }
+      _paintDim(canvas, project, d);
+    }
+    for (var k = 0; k < _areas.length; k++) {
+      final c = _areas[k].centre;
+      _paintLabel(canvas, project(c[0], c[1], c[2]),
+          '${String.fromCharCode(65 + k)}  ${_areas[k].areaText}');
+    }
   }
 
-  Widget _measurePanel(ColorScheme scheme) {
-    final tt = Theme.of(context).textTheme;
+  /// The colours of the measures: the dimension itself, and its parts along X (red), Y (green) and Z (blue), as in CAD programs.
+  static const _dimColor = Color(0xFFF0ABFC);
+  static const _axisColors = [
+    Color(0xFFFF6B6B),
+    Color(0xFF4ADE80),
+    Color(0xFF60A5FA)
+  ];
+
+  /// A point on the part with its note beside it (the area of a face: « A  123 mm² »).
+  void _paintLabel(Canvas canvas, Offset p, String text) {
+    canvas.drawCircle(
+        p, 5, Paint()..color = Colors.black.withValues(alpha: 0.7));
+    canvas.drawCircle(p, 3.5, Paint()..color = const Color(0xFFFFB300));
+    final tp = TextPainter(
+      text: TextSpan(
+          text: text,
+          style: const TextStyle(
+              color: Colors.black,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final at = p + const Offset(9, -9) - Offset(0, tp.height / 2);
+    final r = RRect.fromRectAndRadius(
+        Rect.fromLTWH(at.dx - 5, at.dy - 3, tp.width + 10, tp.height + 6),
+        const Radius.circular(6));
+    canvas.drawRRect(r, Paint()..color = Colors.white);
+    canvas.drawRRect(
+        r,
+        Paint()
+          ..color = Colors.black.withValues(alpha: 0.5)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1);
+    tp.paint(canvas, at);
+  }
+
+  /// A dimension drawn on the part, the way a CAD program does: a line with an arrow at each end and the value in a label.
+  /// It is projected from 3D at each frame, so it turns with the part.
+  void _paintDim(Canvas canvas, Offset Function(double, double, double) project,
+      MeasureDim d) {
+    const ink = _dimColor;
+    final p1 = project(d.a[0], d.a[1], d.a[2]);
+    final p2 = project(d.b[0], d.b[1], d.b[2]);
+    final v = p2 - p1;
+    final len = v.distance;
+    final halo = Paint()
+      ..color = Colors.black.withValues(alpha: 0.7)
+      ..strokeWidth = 4.5
+      ..strokeCap = StrokeCap.round;
+    final line = Paint()
+      ..color = ink
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+    for (final p in [p1, p2]) {
+      canvas.drawCircle(
+          p, 4.5, Paint()..color = Colors.black.withValues(alpha: 0.7));
+      canvas.drawCircle(p, 3, Paint()..color = ink);
+    }
+    if (len > 12) {
+      canvas.drawLine(p1, p2, halo);
+      canvas.drawLine(p1, p2, line);
+      final u = v / len;
+      final n = Offset(-u.dy, u.dx);
+      for (final (tip, dir) in [(p1, u), (p2, -u)]) {
+        final head = Path()
+          ..moveTo(tip.dx, tip.dy)
+          ..lineTo(
+              tip.dx + dir.dx * 10 + n.dx * 4, tip.dy + dir.dy * 10 + n.dy * 4)
+          ..lineTo(
+              tip.dx + dir.dx * 10 - n.dx * 4, tip.dy + dir.dy * 10 - n.dy * 4)
+          ..close();
+        canvas.drawPath(
+            head,
+            Paint()
+              ..color = Colors.black.withValues(alpha: 0.7)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.5);
+        canvas.drawPath(head, Paint()..color = ink);
+      }
+    }
+    final tp = TextPainter(
+      text: TextSpan(
+          text: d.text,
+          style: const TextStyle(
+              color: Colors.black, fontSize: 13, fontWeight: FontWeight.w700)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final mid = Offset.lerp(p1, p2, 0.5)!;
+    final r = RRect.fromRectAndRadius(
+        Rect.fromCenter(
+            center: mid, width: tp.width + 12, height: tp.height + 6),
+        const Radius.circular(6));
+    canvas.drawRRect(r, Paint()..color = ink);
+    canvas.drawRRect(
+        r,
+        Paint()
+          ..color = Colors.black.withValues(alpha: 0.5)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1);
+    tp.paint(canvas, mid - Offset(tp.width / 2, tp.height / 2));
+  }
+
+  /// A tool of the 3D view: a small round icon laid on the picture, no bar.
+  Widget _tool(IconData icon, String tip, VoidCallback? onTap,
+      {bool on = false}) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-      child: Card(
-        margin: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(children: [
-                  Expanded(
-                    child: SegmentedButton<bool>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(value: true, label: Text('Arete')),
-                        ButtonSegment(value: false, label: Text('Face')),
-                      ],
-                      selected: {_edgeMode},
-                      onSelectionChanged: (v) => setState(() {
-                        _edgeMode = v.first;
-                        _measured.clear();
-                        _faceTris = {};
-                      }),
-                    ),
-                  ),
-                  if (_measured.isNotEmpty)
-                    IconButton(
-                        tooltip: 'Effacer',
-                        icon: const Icon(Icons.layers_clear),
-                        onPressed: () => setState(() {
-                              _measured.clear();
-                              _faceTris = {};
-                            })),
-                ]),
-                const SizedBox(height: 6),
-                if (_measured.isEmpty)
-                  Text(
-                      _edgeMode
-                          ? 'Touchez une arete (le bord d\'une face, d\'un trou, d\'un conge) : sa longueur s\'affiche. Touchez-en une 2e pour l\'ecart.'
-                          : 'Touchez une face (un conge ou un chanfrein est pris en entier) : aire et etendue. Touchez-en une 2e pour l\'ecart.',
-                      style: tt.bodySmall),
-                for (var k = 0; k < _measured.length; k++)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Icon(Icons.circle,
-                          size: 12,
-                          color: k == 0
-                              ? const Color(0xFFFFB300)
-                              : const Color(0xFF00B8D4)),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                            '${_measured[k].title} : ${_measured[k].lines.join(' - ')}',
-                            style: const TextStyle(fontWeight: FontWeight.w600)),
-                      ),
-                    ]),
-                  ),
-                if (_measured.length == 2) ...[
-                  const Divider(height: 14),
-                  for (final l in between(_measured[0], _measured[1]))
-                    Text(l, style: const TextStyle(fontWeight: FontWeight.w700)),
-                ],
-              ]),
+      padding: const EdgeInsets.all(2),
+      child: IconButton(
+        tooltip: tip.isEmpty ? null : tip,
+        onPressed: onTap,
+        iconSize: 20,
+        visualDensity: VisualDensity.compact,
+        style: IconButton.styleFrom(
+          backgroundColor:
+              on ? scheme.primary : Colors.black.withValues(alpha: 0.35),
+          foregroundColor: on ? scheme.onPrimary : Colors.white,
+          minimumSize: const Size(36, 36),
+          padding: const EdgeInsets.all(6),
         ),
+        icon: Icon(icon),
       ),
     );
+  }
+
+  void _toggleSelecting() => setState(() {
+        _selecting = !_selecting;
+        _measuring = false;
+        _measured.clear();
+        _faceTris = {for (final f in _faces) ...f.tris};
+      });
+
+  void _toggleMeasuring() => setState(() {
+        _measuring = !_measuring;
+        _measured.clear();
+        _areas.clear();
+        _selecting = false;
+        _cutting = false; // one tool at a time: the measure or the section
+        _faceTris = _measuring ? {} : {for (final f in _faces) ...f.tris};
+      });
+
+  void _stopMeasuring() {
+    _measuring = false;
+    _measured.clear();
+    _areas.clear();
+    _faceTris = {for (final f in _faces) ...f.tris};
+  }
+
+  void _setPickNow(_Pick p) {
+    _pick = p;
+    _measured.clear();
+    _areas.clear();
+    _faceTris = {};
+  }
+
+  /// What is written over the bottom of the view: the measures, a short hint, or the size of the part.
+  Widget? _viewNote() {
+    const style = TextStyle(color: Colors.white, fontSize: 12, height: 1.35);
+    final lines = <Widget>[];
+    if (_measuring) {
+      if (_measured.isEmpty) {
+        if (_pick != _Pick.area || _areas.isEmpty) {
+          lines.add(Text(
+              switch (_pick) {
+                _Pick.edge => 'Touchez une arete, puis une 2e pour l\'ecart.',
+                _Pick.face => 'Touchez une face, puis une 2e pour l\'ecart.',
+                _Pick.area => 'Touchez une face pour noter sa surface.',
+              },
+              style: style));
+        }
+      }
+      // what was picked, on one line: a dot of its colour and its name (with the diameter of something round)
+      String short(MeasureItem m) {
+        final r = roundOf(m);
+        if (r != null) return '${m.title} Ø${MeasureItem.mm(r.radius * 2)}';
+        return _measured.length == 2 || m.lines.isEmpty
+            ? m.title
+            : '${m.title} : ${m.lines.join(' - ')}';
+      }
+
+      if (_measured.isNotEmpty) {
+        lines.add(Row(mainAxisSize: MainAxisSize.min, children: [
+          for (var k = 0; k < _measured.length; k++) ...[
+            if (k > 0) const SizedBox(width: 10),
+            Icon(Icons.circle,
+                size: 9,
+                color:
+                    k == 0 ? const Color(0xFFFFB300) : const Color(0xFF00E5FF)),
+            const SizedBox(width: 4),
+            Flexible(
+                child: Text(short(_measured[k]),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: style.copyWith(fontWeight: FontWeight.w600))),
+          ],
+        ]));
+      }
+      if (_measured.length == 2) {
+        // the result, short: the distance (in the colour of the dimension on the part), then its parts along X, Y and Z
+        final d = measureOf(_measured[0], _measured[1], _kind);
+        final angle = d.text.endsWith('°');
+        final name = angle
+            ? 'Angle'
+            : !_choice
+                ? 'Distance'
+                : switch (_kind) {
+                    MeasureKind.centre => 'Entraxe',
+                    MeasureKind.min => 'Mini',
+                    MeasureKind.max => 'Maxi',
+                  };
+        lines.add(Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Wrap(spacing: 10, children: [
+            Text('$name ${d.text}',
+                style: style.copyWith(
+                    color: _dimColor,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800)),
+            if (!angle)
+              for (var q = 0; q < 3; q++)
+                if ((d.b[q] - d.a[q]).abs() >= 0.01)
+                  Text('${'XYZ'[q]} ${MeasureItem.mm((d.b[q] - d.a[q]).abs())}',
+                      style: style.copyWith(
+                          color: _axisColors[q],
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700)),
+          ]),
+        ));
+      }
+    } else if (_selecting && _faces.isEmpty) {
+      lines.add(const Text(
+          'Touchez les faces concernees, puis ecrivez ce que vous voulez.',
+          style: style));
+    } else if (_cutting && _cutPick) {
+      lines.add(const Text('Touchez la face a suivre.', style: style));
+    } else if (_mesh != null && meshBox(_mesh!).length == 3) {
+      lines.add(Text(
+          '${meshBox(_mesh!).map((v) => v.toStringAsFixed(1)).join(' x ')} mm',
+          style: style.copyWith(color: Colors.white70)));
+    }
+    if (lines.isEmpty) return null;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(10)),
+      child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: lines),
+    );
+  }
+
+  final _viewKey = GlobalKey();
+
+  /// Several pieces: the ones not shown, and whether the list of pieces (the eye) is open.
+  final _hidden = <int>{};
+  bool _partsOpen = false;
+
+  /// The section: on or off, its direction (0 X, 1 Y, 2 Z, 3 parallel to a face chosen on the part), where (0..1 across the part)
+  /// and which side is kept.
+  bool _cutting = false;
+  int _cutAxis = 2;
+  double _cutAt = 0.5;
+  bool _cutFlip = false;
+
+  /// Face mode: waiting for a tap on a face, the normal of the chosen face (length 1) and the part's extent along it (mm).
+  bool _cutPick = false;
+  List<double>? _cutNormal;
+  (double, double) _faceRange = (0, 0);
+
+  void _onCutFace(int tri) {
+    final mesh = _mesh;
+    if (mesh == null || tri < 0 || tri >= mesh.count) return;
+    final v = mesh.tris, k = tri * 9;
+    final ax = v[k + 3] - v[k],
+        ay = v[k + 4] - v[k + 1],
+        az = v[k + 5] - v[k + 2];
+    final bx = v[k + 6] - v[k],
+        by = v[k + 7] - v[k + 1],
+        bz = v[k + 8] - v[k + 2];
+    final nx = ay * bz - az * by,
+        ny = az * bx - ax * bz,
+        nz = ax * by - ay * bx;
+    final l = math.sqrt(nx * nx + ny * ny + nz * nz);
+    if (l < 1e-12) return;
+    final n = [nx / l, ny / l, nz / l];
+    var lo = double.infinity, hi = -double.infinity;
+    for (var i = 0; i < mesh.count * 3; i++) {
+      final d = n[0] * v[i * 3] + n[1] * v[i * 3 + 1] + n[2] * v[i * 3 + 2];
+      if (d < lo) lo = d;
+      if (d > hi) hi = d;
+    }
+    setState(() {
+      _cutNormal = n;
+      _faceRange = (lo, hi);
+      _cutAt = 0.5;
+      _cutPick = false;
+    });
+  }
+
+  /// The direction of the section (length 1) and the part's extent along it; null: a face is still to be chosen.
+  (List<double>, double, double)? _cutDir(GearMesh mesh) {
+    if (_cutAxis == 3) {
+      final n = _cutNormal;
+      return n == null ? null : (n, _faceRange.$1, _faceRange.$2);
+    }
+    final r = _range(mesh);
+    return (
+      [for (var a = 0; a < 3; a++) a == _cutAxis ? 1.0 : 0.0],
+      r[_cutAxis * 2],
+      r[_cutAxis * 2 + 1]
+    );
+  }
+
+  static final _ranges = Expando<List<double>>();
+
+  /// The smallest and biggest coordinate of the part on each axis (mm): [minX, maxX, minY, maxY, minZ, maxZ].
+  static List<double> _range(GearMesh m) => _ranges[m] ??= () {
+        final r = [
+          double.infinity,
+          -double.infinity,
+          double.infinity,
+          -double.infinity,
+          double.infinity,
+          -double.infinity
+        ];
+        for (var i = 0; i < m.count * 3; i++) {
+          for (var q = 0; q < 3; q++) {
+            final v = m.tris[i * 3 + q];
+            if (v < r[q * 2]) r[q * 2] = v;
+            if (v > r[q * 2 + 1]) r[q * 2 + 1] = v;
+          }
+        }
+        return r;
+      }();
+
+  /// The section plane for the viewer: [nx, ny, nz, d], what is on the side n.p > d is cut away.
+  List<double>? _cutOf(GearMesh mesh) {
+    final dir = _cutting ? _cutDir(mesh) : null;
+    if (dir == null) return null;
+    final (n, lo, hi) = dir;
+    final side = _cutFlip ? -1.0 : 1.0;
+    return [for (final c in n) c * side, (lo + (hi - lo) * _cutAt) * side];
+  }
+
+  /// A big button of a bar at the bottom of the view; the buttons of a row share its whole width, easy to hit.
+  Widget _barButton(String l, bool on, VoidCallback tap,
+          {IconData? icon, String? tip, double height = 42}) =>
+      Expanded(
+        flex: 2,
+        child: Tooltip(
+          message: tip ?? '',
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Material(
+              color: on ? kLineaBlue : Colors.white.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => setState(tap),
+                child: SizedBox(
+                  height: height,
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (icon != null)
+                          Icon(icon, size: 22, color: Colors.white),
+                        if (l.isNotEmpty)
+                          Text(l,
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: height < 40 ? 13 : 14,
+                                  fontWeight: FontWeight.w600)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  /// What is measured between two things when one is round: the centre distance (entraxe), the nearest or the farthest.
+  MeasureKind _kind = MeasureKind.centre;
+
+  bool get _choice =>
+      _measured.length == 2 && hasRoundChoice(_measured[0], _measured[1]);
+
+  /// The measure tools, at the bottom of the view like the section ones: what to pick, and with something round, which distance.
+  Widget _measureBar() {
+    void clear() {
+      _measured.clear();
+      _areas.clear();
+      _faceTris = {};
+    }
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
+      decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(14)),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (_choice) ...[
+          Row(children: [
+            for (final (k, l) in [
+              (MeasureKind.centre, 'Entraxe'),
+              (MeasureKind.min, 'Mini'),
+              (MeasureKind.max, 'Maxi'),
+            ])
+              _barButton(l, _kind == k, () => _kind = k, height: 32),
+          ]),
+          const SizedBox(height: 6),
+        ],
+        Row(children: [
+          for (final (k, l, i) in [
+            (_Pick.face, 'Face', Icons.crop_square),
+            (_Pick.edge, 'Arete', Icons.timeline),
+            (_Pick.area, 'Aire', Icons.grid_on),
+          ])
+            _barButton('', _pick == k, () => _setPickNow(k), icon: i, tip: l),
+          _barButton('', false, clear,
+              icon: Icons.layers_clear, tip: 'Effacer'),
+        ]),
+      ]),
+    );
+  }
+
+  /// The controls of the section, at the bottom of the view: the direction and the side, then where, on the whole width.
+  Widget _cutBar(GearMesh mesh) {
+    final dir = _cutDir(mesh);
+    final chip = _barButton;
+    Widget axis(int a, String l) => chip(l, _cutAxis == a, () {
+          _cutAxis = a;
+          _cutAt = 0.5;
+          _cutPick = false;
+        });
+    return Container(
+      padding: const EdgeInsets.fromLTRB(6, 4, 6, 8),
+      decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(14)),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          Expanded(
+            child: Slider(
+              value: _cutAt,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              onChanged: dir == null ? null : (v) => setState(() => _cutAt = v),
+            ),
+          ),
+          SizedBox(
+            width: 62,
+            child: Text(
+                dir == null
+                    ? ''
+                    : '${(dir.$2 + (dir.$3 - dir.$2) * _cutAt).toStringAsFixed(1)} mm',
+                textAlign: TextAlign.right,
+                style: const TextStyle(color: Colors.white, fontSize: 12)),
+          ),
+        ]),
+        const SizedBox(
+            height: 10), // the thumb of the slider does not touch the buttons
+        Row(children: [
+          axis(0, 'X'),
+          axis(1, 'Y'),
+          axis(2, 'Z'),
+          chip('Face', _cutAxis == 3, () {
+            _cutAxis = 3;
+            _cutPick = true;
+          }),
+          // two round arrows: the other side is kept
+          chip('', _cutFlip, () => _cutFlip = !_cutFlip,
+              icon: Icons.sync, tip: 'Inverser'),
+        ]),
+      ]),
+    );
+  }
+
+  /// The pieces named by the assistant, and their number of triangles in the STL (in order); empty: found by the app.
+  List<String> _partNames = const [];
+  List<int> _partTris = const [];
+
+  /// Which pieces are the real object (board, motor) the part is built on: shown with the eye, not in the exported STL.
+  List<bool> _partRef = const [];
+
+  /// The code of the model of the real object the questions were drawn on, sent with the answers.
+  String? _refCode;
+
+  /// The pieces to print, one by one, without the real object.
+  List<SlicePart> _printParts() {
+    final all = parseBinaryStl(_printableStl()).tris;
+    final counts = <int>[], names = <String>[];
+    if (_partTris.isNotEmpty &&
+        _partTris.fold<int>(0, (a, b) => a + b) * 9 >= all.length) {
+      for (var i = 0; i < _partTris.length; i++) {
+        if (i < _partRef.length && _partRef[i]) continue;
+        counts.add(_partTris[i]);
+        names.add(i < _partNames.length && _partNames[i].isNotEmpty
+            ? _partNames[i]
+            : 'Piece ${counts.length}');
+      }
+    }
+    if (counts.fold<int>(0, (a, b) => a + b) * 9 != all.length) {
+      return [SlicePart(_name.text.isEmpty ? 'Piece' : _name.text, all)];
+    }
+    final out = <SlicePart>[];
+    var at = 0;
+    for (var i = 0; i < counts.length; i++) {
+      final n = counts[i] * 9;
+      out.add(SlicePart(names[i], Float32List.sublistView(all, at, at + n)));
+      at += n;
+    }
+    return out;
+  }
+
+  void _openPrint() {
+    final pc = widget.printer;
+    if (pc == null || _stl == null) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => PrintPage(
+            printer: pc,
+            parts: _printParts(),
+            title: _name.text.isEmpty ? 'Piece' : _name.text)));
+  }
+
+  /// The STL to export: without the real object.
+  Uint8List _printableStl() {
+    final stl = _stl!;
+    final total = _partTris.fold<int>(0, (a, b) => a + b);
+    if (!_partRef.contains(true) ||
+        _partRef.length != _partTris.length ||
+        stl.length < 84 + 50 * total) {
+      return stl;
+    }
+    final keep = BytesBuilder(copy: false);
+    var n = 0, at = 84;
+    for (var i = 0; i < _partTris.length; i++) {
+      final len = 50 * _partTris[i];
+      if (!_partRef[i]) {
+        keep.add(Uint8List.sublistView(stl, at, at + len));
+        n += _partTris[i];
+      }
+      at += len;
+    }
+    final head = Uint8List(84)..setRange(0, 80, stl);
+    ByteData.sublistView(head).setUint32(80, n, Endian.little);
+    return (BytesBuilder(copy: false)
+          ..add(head)
+          ..add(keep.takeBytes()))
+        .takeBytes();
+  }
+
+  /// The colours the assistant gave the elements: runs (number of triangles, 0xAARRGGBB or 0), in the order of the STL.
+  List<int> _colors = const [];
+
+  static final _colorCache = Expando<(List<int>, Uint32List?)>();
+
+  /// The colour of each triangle of [mesh], or null when there are none (or they do not match the mesh).
+  Uint32List? _colorsOf(GearMesh mesh) {
+    final hit = _colorCache[mesh];
+    if (hit != null && identical(hit.$1, _colors)) return hit.$2;
+    final out = runsToColors(_colors, mesh.count);
+    _colorCache[mesh] = (_colors, out);
+    return out;
+  }
+
+  /// The colour of the dot of piece [i] in the list of pieces: its first colour given, or the colour of the piece.
+  Color _pieceColor(int i, GearMesh mesh) {
+    final c = _colorsOf(mesh);
+    if (c != null && i < _partTris.length) {
+      final start = _partTris.take(i).fold<int>(0, (a, b) => a + b);
+      for (var t = start; t < start + _partTris[i] && t < c.length; t++) {
+        if (c[t] != 0) return Color(c[t]);
+      }
+    }
+    return kPartColors[i % kPartColors.length];
+  }
+
+  /// The piece of each triangle: as the server named them when the counts match the mesh, else the separate bodies found in it.
+  ({Uint16List of, int count}) _piecesOf(GearMesh mesh) {
+    final total = _partTris.fold<int>(0, (a, b) => a + b);
+    if (_partTris.length >= 2 && total == mesh.count) {
+      final of = Uint16List(mesh.count);
+      var t = 0;
+      for (var i = 0; i < _partTris.length; i++) {
+        for (var k = 0; k < _partTris[i]; k++) {
+          of[t++] = i;
+        }
+      }
+      return (of: of, count: _partTris.length);
+    }
+    if (_partTris.length == 1 && total == mesh.count) {
+      return (of: Uint16List(mesh.count), count: 1);
+    }
+    final p = MeshParts.split(mesh);
+    return (of: p.of, count: p.count);
+  }
+
+  String _pieceName(int i) =>
+      i < _partNames.length && _partNames[i].trim().isNotEmpty
+          ? _partNames[i]
+          : 'Piece ${i + 1}';
+
+  /// The list of pieces under the eye: a colour, a name, shown or not (a tap changes it).
+  Widget _partsList(({Uint16List of, int count}) parts) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < math.min(parts.count, 12); i++)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Material(
+              color: Colors.black.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(16),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () => setState(() {
+                  if (!_hidden.remove(i)) _hidden.add(i);
+                }),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 5, 8, 5),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.circle,
+                        size: 11,
+                        color: _hidden.contains(i)
+                            ? Colors.white24
+                            : _pieceColor(i, _mesh!)),
+                    const SizedBox(width: 6),
+                    Text(_pieceName(i),
+                        style: TextStyle(
+                            color: _hidden.contains(i)
+                                ? Colors.white54
+                                : Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600)),
+                    const SizedBox(width: 6),
+                    Icon(
+                        _hidden.contains(i)
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                        size: 16,
+                        color: _hidden.contains(i)
+                            ? Colors.white54
+                            : Colors.white),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// The 3D view with its tools laid on it (top right), the measure mode (top left) and the note (bottom).
+  Widget _view(GearMesh mesh, double? height) {
+    final note = _viewNote();
+    final full = height == null;
+    final parts = _piecesOf(mesh);
+    final multi = parts.count >= 2;
+    return Stack(children: [
+      Positioned.fill(
+        child: GearViewer(
+          key: _viewKey,
+          mesh: mesh,
+          height: height ?? 0,
+          expand: full,
+          yaw: 0.6,
+          pitch: 0.9,
+          color: kLineaBlue,
+          smooth: true,
+          fullscreenButton: false,
+          onTriangleTap: _selecting
+              ? _onFaceTap
+              : (_cutting && _cutPick ? _onCutFace : null),
+          onSurfaceTap: _measuring ? _onMeasureTap : null,
+          overlay: _measuring ? _measureOverlay : null,
+          highlight: _faceTris,
+          partOf: multi ? parts.of : null,
+          partColors: kPartColors,
+          colors: _colorsOf(mesh),
+          hiddenParts: _hidden,
+          cut: _cutOf(mesh),
+        ),
+      ),
+      if (!full) SizedBox(width: double.infinity, height: height),
+      Positioned(
+        top: 4,
+        right: 4,
+        child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _tool(Icons.touch_app_outlined, 'Choisir des faces',
+                  _toggleSelecting,
+                  on: _selecting),
+              _tool(Icons.straighten, 'Mesurer', _toggleMeasuring,
+                  on: _measuring),
+              _tool(
+                  Icons.content_cut,
+                  'Couper',
+                  () => setState(() {
+                        // one tool at a time: the section or the measure
+                        _cutting = !_cutting;
+                        if (_cutting && _measuring) _stopMeasuring();
+                      }),
+                  on: _cutting),
+              if (multi)
+                _tool(
+                    _hidden.isEmpty
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    'Pieces',
+                    () => setState(() => _partsOpen = !_partsOpen),
+                    on: _partsOpen),
+              if (_step != null || _stl != null)
+                PopupMenuButton<String>(
+                  tooltip: 'Exporter',
+                  position: PopupMenuPosition.under,
+                  onSelected: (v) => v == 'step'
+                      ? shareBytes('$_base.step', _step!, 'model/step')
+                      : shareBytes('$_base.stl', _printableStl(), 'model/stl'),
+                  itemBuilder: (_) => [
+                    if (_step != null)
+                      const PopupMenuItem(value: 'step', child: Text('STEP')),
+                    if (_stl != null)
+                      const PopupMenuItem(value: 'stl', child: Text('STL')),
+                  ],
+                  child:
+                      IgnorePointer(child: _tool(Icons.ios_share, '', () {})),
+                ),
+              if (_stl != null && widget.printer != null)
+                _tool(Icons.print_outlined, 'Imprimer', _openPrint),
+              _tool(
+                  full ? Icons.fullscreen_exit : Icons.fullscreen,
+                  full ? 'Quitter le plein ecran' : 'Plein ecran',
+                  () => setState(() => _full = !_full)),
+            ]),
+      ),
+      if (multi && _partsOpen)
+        Positioned(top: 46, right: 6, child: _partsList(parts)),
+      if (_cutting)
+        Positioned(left: 6, right: 6, bottom: 6, child: _cutBar(mesh)),
+      if (_measuring)
+        Positioned(left: 6, right: 6, bottom: 6, child: _measureBar()),
+      if (note != null)
+        Positioned(
+            left: 8,
+            right: 8,
+            bottom: _cutting
+                ? 134
+                : _measuring
+                    ? (_choice ? 108 : 70)
+                    : 8,
+            child: Align(alignment: Alignment.bottomLeft, child: note)),
+    ]);
   }
 
   void _onFaceTap(int tri) {
@@ -388,6 +1167,7 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
   Future<void> _send({String? override, String? shown}) async {
     final text = override ?? _input.text.trim();
     if ((text.isEmpty && _photos.isEmpty) || _busy) return;
+    if (override == null && _photosMissing > 0) return;
     var cfg = await CadServerStore.read();
     if (cfg == null) {
       if (!mounted) return;
@@ -425,8 +1205,9 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
     final userText = (text.isEmpty ? '(photos seulement)' : text) + faces;
     // the build goes on if the user leaves the app: a service keeps it awake, a notification says when it is over
     var finished = false, failed = '';
-    unawaited(CadBackground.start(
-        _name.text.trim().isEmpty ? 'La piece se construit...' : _name.text.trim()));
+    unawaited(CadBackground.start(_name.text.trim().isEmpty
+        ? 'La piece se construit...'
+        : _name.text.trim()));
     try {
       final r = await CadClient.design(
         url: cfg.url,
@@ -439,6 +1220,7 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
           {'role': 'user', 'content': userText}
         ],
         code: _code,
+        refCode: _refCode,
         images: photos,
         client: widget.network,
       );
@@ -456,11 +1238,18 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
       setState(() {
         if (r.hasPart) {
           _code = r.code;
+          _partNames = r.partNames;
+          _partTris = r.partTris;
+          _colors = r.colors;
+          _partRef = r.partRef;
           _show(r.stl!, r.step!);
         }
         _questions = r.questions;
         _ref = r.reference == null ? null : parseBinaryStl(r.reference!);
         if (_ref != null && _ref!.count == 0) _ref = null;
+        _refColors =
+            _ref == null ? null : runsToColors(r.referenceColors, _ref!.count);
+        if (r.refCode != null) _refCode = r.refCode;
         for (final c in _answers.values) {
           c.dispose();
         }
@@ -472,9 +1261,11 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
             r.message.isEmpty ? '(piece mise a jour)' : r.message,
             0,
             r.costUsd));
-        if (_nameAuto && first && r.title != null) _name.text = r.title!;
+        if (_nameAuto && r.title != null) _name.text = r.title!;
       });
       finished = true;
+      // the photos are kept with the project (to see later what was sent)
+      if (photos.isNotEmpty) unawaited(CadFiles.addPhotos(_id, photos));
       if (r.hasPart) {
         await _save();
         _renderThumb();
@@ -499,7 +1290,9 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
         title: finished ? 'Piece terminee' : 'Construction interrompue',
         body: finished
             ? '$name est prete : touchez pour la voir.'
-            : (failed.isEmpty ? 'Touchez pour voir ce qui s\'est passe.' : failed),
+            : (failed.isEmpty
+                ? 'Touchez pour voir ce qui s\'est passe.'
+                : failed),
       ));
       if (mounted) setState(() => _busy = false);
       _toEnd();
@@ -515,11 +1308,23 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
       });
 
   Future<void> _addPhoto(ImageSource source) async {
-    final f = await ImagePicker().pickImage(
-        source: source, maxWidth: 1600, maxHeight: 1600, imageQuality: 85);
-    if (f == null) return;
-    final b = await f.readAsBytes();
-    if (mounted && _photos.length < 4) setState(() => _photos.add(b));
+    final room = maxPhotos - _photos.length;
+    if (room <= 0) return;
+    // from the gallery, several at once
+    final files = source == ImageSource.gallery && room > 1
+        ? await ImagePicker().pickMultiImage(
+            maxWidth: 1600, maxHeight: 1600, imageQuality: 85, limit: room)
+        : [
+            await ImagePicker().pickImage(
+                source: source,
+                maxWidth: 1600,
+                maxHeight: 1600,
+                imageQuality: 85)
+          ].whereType<XFile>().toList();
+    for (final f in files.take(room)) {
+      final b = await f.readAsBytes();
+      if (mounted && _photos.length < maxPhotos) setState(() => _photos.add(b));
+    }
   }
 
   void _photoMenu() {
@@ -559,21 +1364,25 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
 
   /// The picture of a measure: on the model of the real object when there is one, otherwise the generic drawing.
   Widget _diagram(CadQuestion q, String letter) => _ref != null && q.dim != null
-      ? RefDiagram(mesh: _ref!, dim: q.dim!, letter: letter)
+      ? RefDiagram(mesh: _ref!, dim: q.dim!, letter: letter, colors: _refColors)
       : FigureDiagram(figure: q.figure, letter: letter);
 
   /// The answer of a question that is not measured, inside the step-by-step flow.
   Widget _answerInput(CadQuestion q) => StatefulBuilder(
         builder: (context, set) => q.kind == 'choice'
-            ? Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final o in q.options)
-                  ChoiceChip(
-                    label: Text(o),
-                    selected: _choices[q.id] == o,
-                    onSelected: (v) => set(
-                        () => v ? _choices[q.id] = o : _choices.remove(q.id)),
-                  ),
-              ])
+            ? (q.illus.isNotEmpty
+                ? ChoiceWithPictures(
+                    options: q.options,
+                    pictures: q.illus,
+                    selected: _choices[q.id],
+                    onSelect: (o) => set(() =>
+                        o != null ? _choices[q.id] = o : _choices.remove(q.id)))
+                : ChoiceList(
+                    options: q.options,
+                    selected: _choices[q.id],
+                    onSelect: (o) => set(() => o != null
+                        ? _choices[q.id] = o
+                        : _choices.remove(q.id))))
             : TextField(
                 controller: _answer(q.id),
                 autofocus: true,
@@ -596,10 +1405,7 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
     final values = await Navigator.of(context).push<List<double?>>(
       MaterialPageRoute(
         builder: (c) => Scaffold(
-          appBar: AppBar(
-            title: Text(title),
-            actions: [ConnectionChip(client: client)],
-          ),
+          appBar: AppBar(title: Text(title)),
           body: GuidedMeasureFlow(
             client: client,
             contextTitle: caliperTitle(title),
@@ -612,6 +1418,7 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
                   diagram: (ctx) =>
                       _diagram(qs[i], String.fromCharCode(65 + i)),
                   input: qs[i].isMeasure ? null : (ctx) => _answerInput(qs[i]),
+                  fill: qs[i].kind == 'choice' && qs[i].illus.isNotEmpty,
                 ),
             ],
             onDone: (v) => Navigator.of(c).pop(v),
@@ -681,16 +1488,13 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
                 style: const TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 6),
             if (_questions[i].kind == 'choice')
-              Wrap(spacing: 8, runSpacing: 4, children: [
-                for (final o in _questions[i].options)
-                  ChoiceChip(
-                    label: Text(o),
-                    selected: _choices[_questions[i].id] == o,
-                    onSelected: (v) => setState(() => v
-                        ? _choices[_questions[i].id] = o
-                        : _choices.remove(_questions[i].id)),
-                  ),
-              ])
+              ChoiceList(
+                options: _questions[i].options,
+                selected: _choices[_questions[i].id],
+                onSelect: (o) => setState(() => o != null
+                    ? _choices[_questions[i].id] = o
+                    : _choices.remove(_questions[i].id)),
+              )
             else
               TextField(
                 controller: _answer(_questions[i].id),
@@ -738,10 +1542,16 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
       _photos.clear();
       _questions = [];
       _ref = null;
+      _refColors = null;
+      _refCode = null;
       _choices.clear();
       _stl = _step = null;
       _code = null;
       _mesh = null;
+      _partNames = const [];
+      _partTris = const [];
+      _colors = const [];
+      _partRef = const [];
       _thumb = null;
       _thumbOf = null;
       _name.clear();
@@ -757,175 +1567,122 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
     final scheme = Theme.of(context).colorScheme;
     final mesh = _mesh;
     return PopScope(
-      canPop: !_busy,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        final leave = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Construction en cours'),
-            content: const Text(
-                'La piece est en train de se construire. Si vous quittez cette page maintenant, elle sera perdue. Vous pouvez a la place quitter l\'application : elle continue et vous previent quand c\'est fini.'),
+        canPop: !_busy && !_full,
+        onPopInvokedWithResult: (didPop, _) async {
+          if (didPop) return;
+          if (_full) {
+            setState(() => _full = false);
+            return;
+          }
+          final leave = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Construction en cours'),
+              content: const Text(
+                  'La piece est en train de se construire. Si vous quittez cette page maintenant, elle sera perdue. Vous pouvez a la place quitter l\'application : elle continue et vous previent quand c\'est fini.'),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: const Text('Rester')),
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: const Text('Quitter quand meme')),
+              ],
+            ),
+          );
+          if (leave == true && context.mounted) Navigator.of(context).pop();
+        },
+        child: Scaffold(
+          appBar: AppBar(
+            title: GestureDetector(
+              onTap: _code == null ? null : _rename,
+              child: Text(_name.text.isEmpty ? 'CAO par IA' : _name.text,
+                  overflow: TextOverflow.ellipsis),
+            ),
             actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Rester')),
-              TextButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  child: const Text('Quitter quand meme')),
+              if (_code != null && !_busy)
+                IconButton(
+                    tooltip: 'Supprimer',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: _delete),
+              if (_log.isNotEmpty && !_busy)
+                IconButton(
+                    tooltip: 'Nouvelle piece',
+                    icon: const Icon(Icons.add),
+                    onPressed: _reset),
+              if (!CadServerStore.hasBuiltIn)
+                IconButton(
+                  tooltip: 'Serveur',
+                  icon: const Icon(Icons.dns_outlined),
+                  onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => const CadServerDialog()),
+                ),
             ],
           ),
-        );
-        if (leave == true && context.mounted) Navigator.of(context).pop();
-      },
-      child: Scaffold(
-      appBar: AppBar(
-        title: GestureDetector(
-          onTap: _code == null ? null : _rename,
-          child: Text(_name.text.isEmpty ? 'CAO par IA' : _name.text,
-              overflow: TextOverflow.ellipsis),
-        ),
-        actions: [
-          if (_code != null && !_busy)
-            IconButton(
-                tooltip: 'Supprimer',
-                icon: const Icon(Icons.delete_outline),
-                onPressed: _delete),
-          if (_log.isNotEmpty && !_busy)
-            IconButton(
-                tooltip: 'Nouvelle piece',
-                icon: const Icon(Icons.add),
-                onPressed: _reset),
-          if (!CadServerStore.hasBuiltIn)
-            IconButton(
-              tooltip: 'Serveur',
-              icon: const Icon(Icons.dns_outlined),
-              onPressed: () => showDialog<void>(
-                  context: context, builder: (_) => const CadServerDialog()),
-            ),
-        ],
-      ),
-      body: LayoutBuilder(builder: (context, box) {
-        // Hauteur disponible (elle fond quand le clavier s'ouvre) : la vue 3D
-        // et les boutons s'adaptent pour ne jamais deborder.
-        final h = box.maxHeight;
-        final viewH =
-            math.min((_selecting || _measuring) ? 300.0 : 240.0, h * 0.34);
-        return Column(
-          children: [
-            if (mesh != null && mesh.count > 0) ...[
-              if (viewH >= 90)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
-                    child: ColoredBox(
-                      color: scheme.surfaceContainerHighest,
-                      child: GearViewer(
-                        mesh: mesh,
-                        height: viewH,
-                        yaw: 0.6,
-                        pitch: 0.9,
-                        color: kLineaBlue,
-                        smooth: true,
-                        onTriangleTap: _selecting ? _onFaceTap : null,
-                        onSurfaceTap: _measuring ? _onMeasureTap : null,
-                        overlay: _measuring ? _measureOverlay : null,
-                        highlight: _faceTris,
-                      ),
-                    ),
-                  ),
-                ),
-              Flexible(
-                child: SingleChildScrollView(
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+          body: LayoutBuilder(builder: (context, box) {
+            // Hauteur disponible (elle fond quand le clavier s'ouvre) : la vue 3D
+            // et les boutons s'adaptent pour ne jamais deborder.
+            final h = box.maxHeight;
+            // with a tool on (faces, measure) the view grows in height to work on the part; it goes back when the tool is off
+            final tool = _selecting || _measuring || _partsOpen || _cutting;
+            final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+            final viewH = typing
+                ? h * 0.34 // the keyboard is up: room for the message first
+                : tool
+                    ? math.min(560.0, h * 0.66)
+                    : math.min(340.0, h * 0.45);
+            return Column(
+              children: [
+                if (mesh != null && mesh.count > 0 && _full)
+                  // above the system bar, so that the tools at the bottom can be reached
+                  Expanded(
+                      child: SafeArea(top: false, child: _view(mesh, null))),
+                if (mesh != null && mesh.count > 0 && !_full) ...[
+                  if (viewH >= 90)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          FilterChip(
-                            avatar: const Icon(Icons.touch_app, size: 18),
-                            label: const Text('Choisir des faces'),
-                            selected: _selecting,
-                            onSelected: (v) => setState(() {
-                              _selecting = v;
-                              if (v) {
-                                _measuring = false;
-                                _measured.clear();
-                                _faceTris = {for (final f in _faces) ...f.tris};
-                              }
-                            }),
-                          ),
-                          FilterChip(
-                            avatar: const Icon(Icons.straighten, size: 18),
-                            label: const Text('Mesurer'),
-                            selected: _measuring,
-                            onSelected: (v) => setState(() {
-                              _measuring = v;
-                              _measured.clear();
-                              _faceTris = {};
-                              if (v) {
-                                _selecting = false;
-                              } else {
-                                _faceTris = {for (final f in _faces) ...f.tris};
-                              }
-                            }),
-                          ),
-                          if (_step != null)
-                            FilledButton.tonalIcon(
-                              onPressed: () => shareBytes(
-                                  '$_base.step', _step!, 'model/step'),
-                              icon: const Icon(Icons.ios_share, size: 18),
-                              label: const Text('STEP'),
-                            ),
-                          if (_stl != null)
-                            FilledButton.tonalIcon(
-                              onPressed: () =>
-                                  shareBytes('$_base.stl', _stl!, 'model/stl'),
-                              icon: const Icon(Icons.ios_share, size: 18),
-                              label: const Text('STL'),
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (_measuring) _measurePanel(scheme),
-                    if (_selecting && _faces.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                              'Touchez les faces concernees, puis ecrivez ce que vous voulez.',
-                              style: Theme.of(context).textTheme.bodySmall),
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(16),
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween(end: viewH),
+                          duration: const Duration(milliseconds: 380),
+                          curve: Curves.easeInOutCubic,
+                          builder: (_, v, __) => _view(
+                              mesh, math.min(v, typing ? h * 0.34 : h * 0.66)),
                         ),
                       ),
-                    if (_faces.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-                        child: Wrap(spacing: 6, children: [
-                          for (var i = 0; i < _faces.length; i++)
-                            InputChip(
-                              label: Text('${i + 1}. ${_faces[i].label}'),
-                              onDeleted: () => setState(() {
-                                _faces.removeAt(i);
-                                _faceTris = {for (final f in _faces) ...f.tris};
-                              }),
-                            ),
-                        ]),
+                    ),
+                  if (_faces.isNotEmpty)
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                          child: Wrap(spacing: 6, children: [
+                            for (var i = 0; i < _faces.length; i++)
+                              InputChip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text('${i + 1}. ${_faces[i].label}'),
+                                onDeleted: () => setState(() {
+                                  _faces.removeAt(i);
+                                  _faceTris = {
+                                    for (final f in _faces) ...f.tris
+                                  };
+                                }),
+                              ),
+                          ]),
+                        ),
                       ),
-                  ]),
-                ),
-              ),
-            ],
-            Expanded(flex: 2, child: _chat(scheme)),
-            _composer(scheme, h),
-          ],
-        );
-      }),
-    ));
+                    ),
+                ],
+                if (!_full) ...[
+                  Expanded(flex: 2, child: _chat(scheme)),
+                  _composer(scheme, h),
+                ],
+              ],
+            );
+          }),
+        ));
   }
 
   Widget _chat(ColorScheme scheme) {
@@ -939,6 +1696,19 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
               style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 16)),
         ),
       );
+    }
+    if (_endPending) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_scroll.hasClients) return;
+        // the list is laid out lazily: its end is known once there, so jump again the frame after
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_scroll.hasClients) {
+            _scroll.jumpTo(_scroll.position.maxScrollExtent);
+          }
+        });
+        _endPending = false;
+      });
     }
     return ListView(
       controller: _scroll,
@@ -1019,6 +1789,13 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (_photosMissing > 0)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Text(
+                    'Encore $_photosMissing photo${_photosMissing > 1 ? 's' : ''} : $minPhotos au moins, sous plusieurs angles.',
+                    style: TextStyle(fontSize: 12, color: scheme.primary)),
+              ),
             if (_photos.isNotEmpty)
               SizedBox(
                 height: 64,
@@ -1086,7 +1863,7 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
               ),
               IconButton.filled(
                   tooltip: 'Envoyer',
-                  onPressed: _busy ? null : _send,
+                  onPressed: _busy || _photosMissing > 0 ? null : _send,
                   icon: const Icon(Icons.send)),
             ]),
           ]),
@@ -1199,4 +1976,23 @@ class _CadServerDialogState extends State<CadServerDialog> {
       ],
     );
   }
+}
+
+enum _Pick { face, edge, area }
+
+/// The colour of each of [count] triangles from runs (number of triangles, 0xAARRGGBB or 0); null when there are none or they
+/// do not cover exactly [count] triangles.
+Uint32List? runsToColors(List<int> runs, int count) {
+  var total = 0;
+  for (var k = 0; k + 1 < runs.length; k += 2) {
+    total += runs[k];
+  }
+  if (runs.isEmpty || total != count) return null;
+  final out = Uint32List(count);
+  var t = 0;
+  for (var k = 0; k + 1 < runs.length; k += 2) {
+    out.fillRange(t, t + runs[k], runs[k + 1]);
+    t += runs[k];
+  }
+  return out;
 }

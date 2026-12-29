@@ -100,3 +100,13 @@ class LineaLogo extends StatelessWidget {
     );
   }
 }
+
+/// The colours of the pieces of a part shown together (the first one is the Linea blue). Orange is kept for what is selected.
+const List<Color> kPartColors = [
+  kLineaBlue,
+  Color(0xFF2EC4A6), // teal
+  Color(0xFFA78BFA), // violet
+  Color(0xFFF472B6), // pink
+  Color(0xFF7DD3FC), // sky
+  Color(0xFF94A3B8), // slate
+];

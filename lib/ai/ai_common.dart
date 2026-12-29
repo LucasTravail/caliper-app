@@ -176,7 +176,11 @@ Future<String?> researchWeb({
                 'trous de fixation, connecteurs, et boitiers ou pieces 3D deja faits (Printables, Thingiverse, Thangs) avec ce qui '
                 'les caracterise. Pas de bavardage : seulement ce qui aide a concevoir.',
             'tools': [
-              {'type': 'web_search_20250305', 'name': 'web_search', 'max_uses': 3},
+              {
+                'type': 'web_search_20250305',
+                'name': 'web_search',
+                'max_uses': 3
+              },
             ],
             'messages': [
               {'role': 'user', 'content': question},

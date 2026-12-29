@@ -46,7 +46,8 @@ class _IconPainter extends CustomPainter {
         c.drawCircle(p(12, 12), 4 * u, line);
         for (var i = 0; i < 6; i++) {
           final a = i * math.pi / 3;
-          c.drawCircle(p(12 + 7 * math.cos(a), 12 + 7 * math.sin(a)), 1.35 * u, fill);
+          c.drawCircle(
+              p(12 + 7 * math.cos(a), 12 + 7 * math.sin(a)), 1.35 * u, fill);
         }
       case ToolKind.gear:
         final path = Path();
@@ -61,7 +62,8 @@ class _IconPainter extends CustomPainter {
             [a + w * 0.8, 10.4],
             [a + w * 1.5, 7.2]
           ]) {
-            final pt = p(12 + q[1] * math.cos(q[0]), 12 + q[1] * math.sin(q[0]));
+            final pt =
+                p(12 + q[1] * math.cos(q[0]), 12 + q[1] * math.sin(q[0]));
             if (first) {
               path.moveTo(pt.dx, pt.dy);
               first = false;
@@ -75,7 +77,8 @@ class _IconPainter extends CustomPainter {
         c.drawCircle(p(12, 12), 3 * u, line);
       case ToolKind.plate:
         final r = RRect.fromRectAndRadius(
-            Rect.fromLTWH(2.5 * u, 5 * u, 19 * u, 14 * u), Radius.circular(2 * u));
+            Rect.fromLTWH(2.5 * u, 5 * u, 19 * u, 14 * u),
+            Radius.circular(2 * u));
         c.drawRRect(r, line);
         for (final h in [p(7, 9.5), p(17, 9.5), p(7, 14.5), p(17, 14.5)]) {
           c.drawCircle(h, 1.6 * u, line);
@@ -103,15 +106,16 @@ class _IconPainter extends CustomPainter {
         c.drawCircle(p(17.5, 12), 3.6 * u, line);
         c.drawLine(p(6.5, 6.8), p(17.5, 6.8), line);
         c.drawLine(p(6.5, 17.2), p(17.5, 17.2), line);
-        c.drawArc(Rect.fromCircle(center: p(6.5, 12), radius: 5.2 * u), math.pi / 2,
-            math.pi, false, line);
+        c.drawArc(Rect.fromCircle(center: p(6.5, 12), radius: 5.2 * u),
+            math.pi / 2, math.pi, false, line);
         c.drawArc(Rect.fromCircle(center: p(17.5, 12), radius: 5.2 * u),
             -math.pi / 2, math.pi, false, line);
       case ToolKind.printer:
         // a 3D printer: frame, gantry bar, nozzle and the bed with a part on it
         c.drawRRect(
             RRect.fromRectAndRadius(
-                Rect.fromLTWH(3.5 * u, 2.5 * u, 17 * u, 18 * u), Radius.circular(2 * u)),
+                Rect.fromLTWH(3.5 * u, 2.5 * u, 17 * u, 18 * u),
+                Radius.circular(2 * u)),
             line);
         c.drawLine(p(3.5, 8), p(20.5, 8), line);
         c.drawRect(Rect.fromLTWH(10.5 * u, 8.6 * u, 3 * u, 2.2 * u), fill);

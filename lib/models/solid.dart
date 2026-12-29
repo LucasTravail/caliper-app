@@ -22,7 +22,8 @@ import 'text_strokes.dart';
 
 /// What went wrong in a text, or the pieces built from it.
 class SolidResult {
-  SolidResult(this.names, this.meshes, this.problems, [this.offsets = const []]);
+  SolidResult(this.names, this.meshes, this.problems,
+      [this.offsets = const []]);
 
   final List<String> names;
   final List<GearMesh> meshes;
@@ -73,9 +74,11 @@ class _Shape {
       default:
         var m = 0.0;
         for (var i = 0; i < poly.length; i += 2) {
-          m = math.max(m, math.sqrt(poly[i] * poly[i] + poly[i + 1] * poly[i + 1]));
+          m = math.max(
+              m, math.sqrt(poly[i] * poly[i] + poly[i + 1] * poly[i + 1]));
         }
-        return math.sqrt(m * m + math.max(z0.abs(), z1.abs()) * math.max(z0.abs(), z1.abs()));
+        return math.sqrt(m * m +
+            math.max(z0.abs(), z1.abs()) * math.max(z0.abs(), z1.abs()));
     }
   }
 
@@ -102,16 +105,26 @@ class _Shape {
     switch (kind) {
       case 'box':
         final rd = math.min(round, math.min(sx, math.min(sy, sz)) / 2);
-        final qx = px.abs() - (sx / 2 - rd), qy = py.abs() - (sy / 2 - rd), qz = pz.abs() - (sz / 2 - rd);
+        final qx = px.abs() - (sx / 2 - rd),
+            qy = py.abs() - (sy / 2 - rd),
+            qz = pz.abs() - (sz / 2 - rd);
         final ox = math.max(qx, 0), oy = math.max(qy, 0), oz = math.max(qz, 0);
-        return math.sqrt(ox * ox + oy * oy + oz * oz) + math.min(math.max(qx, math.max(qy, qz)), 0) - rd;
+        return math.sqrt(ox * ox + oy * oy + oz * oz) +
+            math.min(math.max(qx, math.max(qy, qz)), 0) -
+            rd;
       case 'ell':
         final a = px / (sx / 2), b = py / (sy / 2), c = pz / (sz / 2);
-        return (math.sqrt(a * a + b * b + c * c) - 1) * math.min(sx, math.min(sy, sz)) / 2;
+        return (math.sqrt(a * a + b * b + c * c) - 1) *
+            math.min(sx, math.min(sy, sz)) /
+            2;
       case 'cyl':
         final rd = math.min(round, math.min(r, h / 2));
-        final dx = math.sqrt(px * px + py * py) - (r - rd), dy = pz.abs() - (h / 2 - rd);
-        return math.min(math.max(dx, dy), 0) + math.sqrt(math.max(dx, 0) * math.max(dx, 0) + math.max(dy, 0) * math.max(dy, 0)) - rd;
+        final dx = math.sqrt(px * px + py * py) - (r - rd),
+            dy = pz.abs() - (h / 2 - rd);
+        return math.min(math.max(dx, dy), 0) +
+            math.sqrt(math.max(dx, 0) * math.max(dx, 0) +
+                math.max(dy, 0) * math.max(dy, 0)) -
+            rd;
       case 'sphere':
         return math.sqrt(px * px + py * py + pz * pz) - r;
       case 'capsule':
@@ -127,27 +140,37 @@ class _Shape {
         final k1x = r2, k1y = hh, k2x = r2 - r, k2y = 2 * hh;
         final cax = qx - math.min(qx, qy < 0 ? r : r2), cay = qy.abs() - hh;
         final dot2k2 = k2x * k2x + k2y * k2y;
-        final t = (((k1x - qx) * k2x + (k1y - qy) * k2y) / dot2k2).clamp(0.0, 1.0);
+        final t =
+            (((k1x - qx) * k2x + (k1y - qy) * k2y) / dot2k2).clamp(0.0, 1.0);
         final cbx = qx - k1x + k2x * t, cby = qy - k1y + k2y * t;
         final s = (cbx < 0 && cay < 0) ? -1.0 : 1.0;
-        return s * math.sqrt(math.min(cax * cax + cay * cay, cbx * cbx + cby * cby));
+        return s *
+            math.sqrt(math.min(cax * cax + cay * cay, cbx * cbx + cby * cby));
       default: // ext: a polygon pushed along Z between z0 and z1
         final n = poly.length ~/ 2;
-        var d = (px - poly[0]) * (px - poly[0]) + (py - poly[1]) * (py - poly[1]);
+        var d =
+            (px - poly[0]) * (px - poly[0]) + (py - poly[1]) * (py - poly[1]);
         var s = 1.0;
         for (var i = 0, j = n - 1; i < n; j = i, i++) {
-          final ex = poly[j * 2] - poly[i * 2], ey = poly[j * 2 + 1] - poly[i * 2 + 1];
+          final ex = poly[j * 2] - poly[i * 2],
+              ey = poly[j * 2 + 1] - poly[i * 2 + 1];
           final wx = px - poly[i * 2], wy = py - poly[i * 2 + 1];
           final t = ((wx * ex + wy * ey) / (ex * ex + ey * ey)).clamp(0.0, 1.0);
           final bx = wx - ex * t, by = wy - ey * t;
           d = math.min(d, bx * bx + by * by);
-          final c1 = py >= poly[i * 2 + 1], c2 = py < poly[j * 2 + 1], c3 = ex * wy > ey * wx;
+          final c1 = py >= poly[i * 2 + 1],
+              c2 = py < poly[j * 2 + 1],
+              c3 = ex * wy > ey * wx;
           if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) s = -s;
         }
         final d2 = s * math.sqrt(d);
         final mid = (z0 + z1) / 2, half = (z1 - z0).abs() / 2;
-        final wx2 = d2, wy2 = (pz + cz - mid).abs() - half; // ext is placed by z0/z1, not by c
-        return math.min(math.max(wx2, wy2), 0) + math.sqrt(math.max(wx2, 0) * math.max(wx2, 0) + math.max(wy2, 0) * math.max(wy2, 0));
+        final wx2 = d2,
+            wy2 = (pz + cz - mid).abs() -
+                half; // ext is placed by z0/z1, not by c
+        return math.min(math.max(wx2, wy2), 0) +
+            math.sqrt(math.max(wx2, 0) * math.max(wx2, 0) +
+                math.max(wy2, 0) * math.max(wy2, 0));
     }
   }
 }
@@ -172,7 +195,8 @@ List<_Part> _parse(String text, List<String> problems) {
     if (raw.isEmpty) continue;
     final w = raw.split(RegExp(r'\s+'));
     if (w.first == 'part') {
-      parts.add(_Part(w.length > 1 ? w.sublist(1).join(' ') : 'Piece ${parts.length + 1}'));
+      parts.add(_Part(
+          w.length > 1 ? w.sublist(1).join(' ') : 'Piece ${parts.length + 1}'));
       continue;
     }
     final op = w.first;
@@ -181,7 +205,16 @@ List<_Part> _parse(String text, List<String> problems) {
       continue;
     }
     final kind = w[1];
-    if (!const ['box', 'cyl', 'cone', 'sphere', 'ell', 'capsule', 'torus', 'ext'].contains(kind)) {
+    if (!const [
+      'box',
+      'cyl',
+      'cone',
+      'sphere',
+      'ell',
+      'capsule',
+      'torus',
+      'ext'
+    ].contains(kind)) {
       problems.add('Ligne $lineNo : forme "$kind" inconnue.');
       continue;
     }
@@ -196,7 +229,8 @@ List<_Part> _parse(String text, List<String> problems) {
       if (v == null) return def;
       final p = [for (final s in v.split(',')) double.tryParse(s)];
       if (p.length != n || p.contains(null)) {
-        problems.add('Ligne $lineNo : "$k" attend $n nombres separes par des virgules.');
+        problems.add(
+            'Ligne $lineNo : "$k" attend $n nombres separes par des virgules.');
         return def;
       }
       return [for (final x in p) x!];
@@ -218,7 +252,11 @@ List<_Part> _parse(String text, List<String> problems) {
     s.h = num('h', 10).abs();
     s.big = num('rb', 10).abs();
     s.round = math.max(0, num('round', 0));
-    s.axis = switch ((args['axis'] ?? 'z').toLowerCase()) { 'x' => 0, 'y' => 1, _ => 2 };
+    s.axis = switch ((args['axis'] ?? 'z').toLowerCase()) {
+      'x' => 0,
+      'y' => 1,
+      _ => 2
+    };
     if (kind == 'ext') {
       final pts = (args['pts'] ?? '').split('/');
       final poly = <double>[];
@@ -229,7 +267,8 @@ List<_Part> _parse(String text, List<String> problems) {
         if (x != null && y != null) poly.addAll([x, y]);
       }
       if (poly.length < 6) {
-        problems.add('Ligne $lineNo : "ext" demande au moins 3 points (pts=x,y/x,y/x,y).');
+        problems.add(
+            'Ligne $lineNo : "ext" demande au moins 3 points (pts=x,y/x,y/x,y).');
         continue;
       }
       s.poly = poly;
@@ -253,12 +292,23 @@ List<_Part> _parse(String text, List<String> problems) {
 /// The inverse of Rz * Ry * Rx (angles in degrees), row-major.
 List<double> _inverseRotation(double rx, double ry, double rz) {
   final a = rx * math.pi / 180, b = ry * math.pi / 180, c = rz * math.pi / 180;
-  final ca = math.cos(a), sa = math.sin(a), cb = math.cos(b), sb = math.sin(b), cc = math.cos(c), sc = math.sin(c);
+  final ca = math.cos(a),
+      sa = math.sin(a),
+      cb = math.cos(b),
+      sb = math.sin(b),
+      cc = math.cos(c),
+      sc = math.sin(c);
   // R = Rz * Ry * Rx
   final r = [
-    cc * cb, cc * sb * sa - sc * ca, cc * sb * ca + sc * sa,
-    sc * cb, sc * sb * sa + cc * ca, sc * sb * ca - cc * sa,
-    -sb, cb * sa, cb * ca,
+    cc * cb,
+    cc * sb * sa - sc * ca,
+    cc * sb * ca + sc * sa,
+    sc * cb,
+    sc * sb * sa + cc * ca,
+    sc * sb * ca - cc * sa,
+    -sb,
+    cb * sa,
+    cb * ca,
   ];
   // the inverse of a rotation is its transpose
   return [r[0], r[3], r[6], r[1], r[4], r[7], r[2], r[5], r[8]];
@@ -306,7 +356,8 @@ const _tets = [
 
 /// Evaluates every piece of [text] and builds its mesh. Each mesh is centred on X/Y and rests on Z = 0.
 /// [maxTriangles] makes the grid coarser when a piece would need more.
-SolidResult buildSolid(String text, {double? resolution, int maxTriangles = 900000}) {
+SolidResult buildSolid(String text,
+    {double? resolution, int maxTriangles = 900000}) {
   final problems = <String>[];
   final parts = _parse(text, problems);
   final names = <String>[];
@@ -330,7 +381,8 @@ SolidResult buildSolid(String text, {double? resolution, int maxTriangles = 9000
       mesh = m;
     }
     if (mesh == null || mesh.count == 0) {
-      if (!problems.any((p) => p.contains(part.name))) problems.add('La piece "${part.name}" est vide.');
+      if (!problems.any((p) => p.contains(part.name)))
+        problems.add('La piece "${part.name}" est vide.');
       continue;
     }
     names.add(part.name);
@@ -340,7 +392,8 @@ SolidResult buildSolid(String text, {double? resolution, int maxTriangles = 9000
   return SolidResult(names, meshes, problems, offsets);
 }
 
-GearMesh? _mesh(_Part part, double? res, int maxTriangles, List<String> problems, void Function(List<double>) setOffset) {
+GearMesh? _mesh(_Part part, double? res, int maxTriangles,
+    List<String> problems, void Function(List<double>) setOffset) {
   // the volume that can hold the part: around what is added
   var minX = 1e9, minY = 1e9, minZ = 1e9, maxX = -1e9, maxY = -1e9, maxZ = -1e9;
   for (final s in part.shapes) {
@@ -378,7 +431,9 @@ GearMesh? _mesh(_Part part, double? res, int maxTriangles, List<String> problems
   }
   final sx = nx + 1, sy = ny + 1, sz = nz + 1;
   final val = Float32List(sx * sy * sz);
-  final state = Uint8List(sx * sy * sz); // 0 not seen, 1 exact, 2 filled by a block that holds no surface
+  final state = Uint8List(sx *
+      sy *
+      sz); // 0 not seen, 1 exact, 2 filled by a block that holds no surface
   int at(int i, int j, int k) => (k * sy + j) * sx + i;
 
   // the field is evaluated by blocks: a block far from any surface is filled at once
@@ -387,8 +442,12 @@ GearMesh? _mesh(_Part part, double? res, int maxTriangles, List<String> problems
   for (var bk = 0; bk < nz; bk += bs) {
     for (var bj = 0; bj < ny; bj += bs) {
       for (var bi = 0; bi < nx; bi += bs) {
-        final ie = math.min(bi + bs, nx), je = math.min(bj + bs, ny), ke = math.min(bk + bs, nz);
-        final cx = minX + (bi + ie) / 2 * h, cy = minY + (bj + je) / 2 * h, cz = minZ + (bk + ke) / 2 * h;
+        final ie = math.min(bi + bs, nx),
+            je = math.min(bj + bs, ny),
+            ke = math.min(bk + bs, nz);
+        final cx = minX + (bi + ie) / 2 * h,
+            cy = minY + (bj + je) / 2 * h,
+            cz = minZ + (bk + ke) / 2 * h;
         final dc = _field(part.shapes, cx, cy, cz);
         final far = dc.abs() > diag * 0.5 * 1.6 + 0.01;
         for (var k = bk; k <= ke; k++) {
@@ -401,7 +460,8 @@ GearMesh? _mesh(_Part part, double? res, int maxTriangles, List<String> problems
                   state[id] = 2;
                 }
               } else {
-                val[id] = _field(part.shapes, minX + i * h, minY + j * h, minZ + k * h);
+                val[id] = _field(
+                    part.shapes, minX + i * h, minY + j * h, minZ + k * h);
                 state[id] = 1;
               }
             }
@@ -413,13 +473,17 @@ GearMesh? _mesh(_Part part, double? res, int maxTriangles, List<String> problems
 
   final out = <double>[];
   final cv = List<double>.filled(8, 0);
-  final cx = List<double>.filled(8, 0), cy = List<double>.filled(8, 0), cz = List<double>.filled(8, 0);
+  final cx = List<double>.filled(8, 0),
+      cy = List<double>.filled(8, 0),
+      cz = List<double>.filled(8, 0);
   for (var k = 0; k < nz; k++) {
     for (var j = 0; j < ny; j++) {
       for (var i = 0; i < nx; i++) {
         var neg = 0;
         for (var c = 0; c < 8; c++) {
-          final ci = i + (c & 1), cj = j + ((c >> 1) & 1), ck = k + ((c >> 2) & 1);
+          final ci = i + (c & 1),
+              cj = j + ((c >> 1) & 1),
+              ck = k + ((c >> 2) & 1);
           final v = val[at(ci, cj, ck)];
           cv[c] = v;
           if (v < 0) neg++;
@@ -431,7 +495,8 @@ GearMesh? _mesh(_Part part, double? res, int maxTriangles, List<String> problems
         for (final t in _tets) {
           _tetra(t, cv, cx, cy, cz, out);
         }
-        if (out.length ~/ 9 > maxTriangles * 1.2) return GearMesh(Float32List(maxTriangles * 9 + 9));
+        if (out.length ~/ 9 > maxTriangles * 1.2)
+          return GearMesh(Float32List(maxTriangles * 9 + 9));
       }
     }
   }
@@ -457,7 +522,8 @@ GearMesh? _mesh(_Part part, double? res, int maxTriangles, List<String> problems
   return GearMesh(tris);
 }
 
-void _tetra(List<int> t, List<double> v, List<double> x, List<double> y, List<double> z, List<double> out) {
+void _tetra(List<int> t, List<double> v, List<double> x, List<double> y,
+    List<double> z, List<double> out) {
   final inside = <int>[], outside = <int>[];
   for (final c in t) {
     (v[c] < 0 ? inside : outside).add(c);
@@ -466,22 +532,37 @@ void _tetra(List<int> t, List<double> v, List<double> x, List<double> y, List<do
   List<double> cut(int a, int b) {
     final da = v[a], db = v[b];
     final f = da / (da - db);
-    return [x[a] + (x[b] - x[a]) * f, y[a] + (y[b] - y[a]) * f, z[a] + (z[b] - z[a]) * f];
+    return [
+      x[a] + (x[b] - x[a]) * f,
+      y[a] + (y[b] - y[a]) * f,
+      z[a] + (z[b] - z[a]) * f
+    ];
   }
 
   // triangles face the outside (where the field is positive)
   void tri(List<double> a, List<double> b, List<double> c) {
     var ci = [0.0, 0.0, 0.0], co = [0.0, 0.0, 0.0];
     for (final i in inside) {
-      ci = [ci[0] + x[i] / inside.length, ci[1] + y[i] / inside.length, ci[2] + z[i] / inside.length];
+      ci = [
+        ci[0] + x[i] / inside.length,
+        ci[1] + y[i] / inside.length,
+        ci[2] + z[i] / inside.length
+      ];
     }
     for (final o in outside) {
-      co = [co[0] + x[o] / outside.length, co[1] + y[o] / outside.length, co[2] + z[o] / outside.length];
+      co = [
+        co[0] + x[o] / outside.length,
+        co[1] + y[o] / outside.length,
+        co[2] + z[o] / outside.length
+      ];
     }
     final ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     final wx = c[0] - a[0], wy = c[1] - a[1], wz = c[2] - a[2];
-    final nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
-    final dir = nx * (co[0] - ci[0]) + ny * (co[1] - ci[1]) + nz * (co[2] - ci[2]);
+    final nx = uy * wz - uz * wy,
+        ny = uz * wx - ux * wz,
+        nz = ux * wy - uy * wx;
+    final dir =
+        nx * (co[0] - ci[0]) + ny * (co[1] - ci[1]) + nz * (co[2] - ci[2]);
     if (dir >= 0) {
       out.addAll([...a, ...b, ...c]);
     } else {

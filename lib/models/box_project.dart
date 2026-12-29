@@ -165,7 +165,21 @@ class BoxProject {
     this.spent = 0,
     this.thumb,
     this.cadCode,
+    this.partNames = const [],
+    this.partTris = const [],
+    this.colors = const [],
+    this.partRef = const [],
   });
+
+  /// CAO par IA: the colours of the elements, as runs (number of triangles, 0xAARRGGBB or 0), in the order of the STL.
+  List<int> colors;
+
+  /// Which pieces are the real object the part is built on (shown, not exported).
+  List<bool> partRef;
+
+  /// CAO par IA: the names of the pieces and how many triangles each has in the STL (in order).
+  List<String> partNames;
+  List<int> partTris;
 
   final String id;
   String name;
@@ -205,6 +219,10 @@ class BoxProject {
         'spent': spent,
         if (thumb != null) 'thumb': thumb,
         if (cadCode != null) 'cad': cadCode,
+        if (partNames.isNotEmpty) 'pn': partNames,
+        if (partTris.isNotEmpty) 'pt': partTris,
+        if (colors.isNotEmpty) 'pc': colors,
+        if (partRef.contains(true)) 'pf': partRef,
       };
 
   factory BoxProject.fromJson(Map<String, dynamic> j) => BoxProject(
@@ -229,6 +247,14 @@ class BoxProject {
         spent: (j['spent'] as num?)?.toDouble() ?? 0,
         thumb: j['thumb'] as String?,
         cadCode: j['cad'] as String?,
+        partNames: [for (final n in (j['pn'] as List? ?? const [])) '$n'],
+        partTris: [
+          for (final n in (j['pt'] as List? ?? const [])) (n as num).toInt()
+        ],
+        partRef: [for (final b in (j['pf'] as List? ?? const [])) b == true],
+        colors: [
+          for (final n in (j['pc'] as List? ?? const [])) (n as num).toInt()
+        ],
       );
 }
 

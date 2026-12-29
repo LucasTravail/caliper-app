@@ -93,8 +93,7 @@ class _ProductCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(28),
           color: const Color(0xFF081022),
           boxShadow: [
-            BoxShadow(
-                color: kLineaBlue.withValues(alpha: 0.22), blurRadius: 26)
+            BoxShadow(color: kLineaBlue.withValues(alpha: 0.22), blurRadius: 26)
           ],
         ),
         foregroundDecoration: BoxDecoration(
@@ -114,10 +113,12 @@ class _ProductCard extends StatelessWidget {
                   TextSpan(children: [
                     TextSpan(
                         text: name,
-                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                        style: const TextStyle(
+                            fontSize: 20, fontWeight: FontWeight.w800)),
                     TextSpan(
                         text: '  $kind',
-                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                        style: const TextStyle(
+                            fontSize: 12.5, fontWeight: FontWeight.w500)),
                   ]),
                   style: const TextStyle(
                       color: Colors.white,

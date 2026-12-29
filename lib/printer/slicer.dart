@@ -4,8 +4,8 @@ import 'dart:ui' show Offset;
 
 /// A filament: what it needs on the nozzle and the bed, and its weight.
 class FilamentProfile {
-  const FilamentProfile(this.id, this.label, this.nozzle, this.bed, this.density,
-      this.fan, this.hint);
+  const FilamentProfile(this.id, this.label, this.nozzle, this.bed,
+      this.density, this.fan, this.hint);
 
   final String id, label, hint;
 
@@ -39,8 +39,8 @@ const List<FilamentProfile> filamentProfiles = [
   FilamentProfile('tpu', 'TPU', 230, 35, 1.21, 60, 'flexible, lent'),
 ];
 
-FilamentProfile filamentById(String? id) =>
-    filamentProfiles.firstWhere((f) => f.id == id, orElse: () => filamentProfiles.first);
+FilamentProfile filamentById(String? id) => filamentProfiles
+    .firstWhere((f) => f.id == id, orElse: () => filamentProfiles.first);
 
 /// What the user chooses, and the printer it is for.
 class SliceSettings {
@@ -136,8 +136,15 @@ class _Ev {
 }
 
 /// Lays the parts side by side on the plate, centred, resting on it. Returns the triangles ready to slice, and their box.
-({Float32List tris, double minX, double minY, double maxX, double maxY, double height})
-    arrangeParts(List<SlicePart> parts, double bedX, double bedY, {double gap = 12}) {
+({
+  Float32List tris,
+  double minX,
+  double minY,
+  double maxX,
+  double maxY,
+  double height
+}) arrangeParts(List<SlicePart> parts, double bedX, double bedY,
+    {double gap = 12}) {
   final moved = <Float32List>[];
   var cursor = 0.0;
   var maxY = 0.0, height = 0.0;
@@ -181,7 +188,14 @@ class _Ev {
     }
     o += m.length;
   }
-  return (tris: all, minX: ox, minY: oy, maxX: ox + width, maxY: oy + maxY, height: height);
+  return (
+    tris: all,
+    minX: ox,
+    minY: oy,
+    maxX: ox + width,
+    maxY: oy + maxY,
+    height: height
+  );
 }
 
 /// Squared distance transform of one line (Felzenszwalb): [f] holds 0 or a big number, the result goes in [d].
@@ -191,7 +205,8 @@ void _edt1d(Float64List f, Float64List d, Int32List v, Float64List z, int n) {
   z[0] = -1e30;
   z[1] = 1e30;
   for (var q = 1; q < n; q++) {
-    double s() => ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+    double s() =>
+        ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
     var x = s();
     while (x <= z[k]) {
       k--;
@@ -211,6 +226,7 @@ void _edt1d(Float64List f, Float64List d, Int32List v, Float64List z, int n) {
     d[q] = dq * dq + f[v[k]];
   }
 }
+
 /// Distance (in cells) from every cell to the nearest cell where [mask] equals [target]... as a squared grid.
 Float64List _edt2d(Uint8List mask, int nx, int ny, int zeroWhere) {
   const big = 1e12;
@@ -280,8 +296,8 @@ List<Offset> _simplify(List<Offset> pts, double tol) {
 
 /// The closed outlines of the region where [f] >= [level] (marching squares, with linear interpolation).
 /// Cell (i, j) has its centre at (ox + (i + 0.5) res, oy + (j + 0.5) res).
-List<List<Offset>> _contours(
-    Float32List f, int nx, int ny, double level, double res, double ox, double oy) {
+List<List<Offset>> _contours(Float32List f, int nx, int ny, double level,
+    double res, double ox, double oy) {
   // an edge between two cells: horizontal id 2*(j*nx+i) joins (i,j)-(i+1,j), vertical 2*(j*nx+i)+1 joins (i,j)-(i,j+1)
   final links = <int, List<int>>{};
   void link(int a, int b) {
@@ -383,7 +399,8 @@ List<List<Offset>> _contours(
 }
 
 /// Turns the parts into G-code for a Bambu Lab printer, with a picture of each layer.
-SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)? onProgress}) {
+SliceResult slice(List<SlicePart> parts, SliceSettings s,
+    {void Function(double)? onProgress}) {
   if (parts.isEmpty) throw SliceException('Rien a imprimer.');
   final arr = arrangeParts(parts, s.bedX, s.bedY);
   final width = arr.maxX - arr.minX, depth = arr.maxY - arr.minY;
@@ -392,10 +409,12 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
         'Les pieces ne tiennent pas sur le plateau (${s.bedX.round()} x ${s.bedY.round()} mm) : imprimez-les une par une.');
   }
   if (arr.height > s.maxZ - 5) {
-    throw SliceException('La piece est trop haute pour l\'imprimante (${s.maxZ.round()} mm).');
+    throw SliceException(
+        'La piece est trop haute pour l\'imprimante (${s.maxZ.round()} mm).');
   }
   if (s.filament.nozzle > s.maxNozzle) {
-    throw SliceException('Cette imprimante ne chauffe pas la buse a ${s.filament.nozzle.round()} °C.');
+    throw SliceException(
+        'Cette imprimante ne chauffe pas la buse a ${s.filament.nozzle.round()} °C.');
   }
   final tris = arr.tris;
   final nTri = tris.length ~/ 9;
@@ -405,19 +424,28 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
   final h0 = math.max(s.firstLayerHeight, lh);
   final nLayers = arr.height <= h0 ? 1 : 1 + ((arr.height - h0) / lh).round();
   final real = nLayers == 1 ? arr.height : (arr.height - h0) / (nLayers - 1);
-  final tops = <double>[for (var i = 0; i < nLayers; i++) i == 0 ? (nLayers == 1 ? arr.height : h0) : h0 + i * real];
-  final heights = <double>[for (var i = 0; i < nLayers; i++) i == 0 ? tops[0] : real];
+  final tops = <double>[
+    for (var i = 0; i < nLayers; i++)
+      i == 0 ? (nLayers == 1 ? arr.height : h0) : h0 + i * real
+  ];
+  final heights = <double>[
+    for (var i = 0; i < nLayers; i++) i == 0 ? tops[0] : real
+  ];
   // the cutting plane is nudged a hair so that it never falls exactly on a vertex of the model
-  final mids = <double>[for (var i = 0; i < nLayers; i++) tops[i] - heights[i] / 2 + 0.000137];
+  final mids = <double>[
+    for (var i = 0; i < nLayers; i++) tops[i] - heights[i] / 2 + 0.000137
+  ];
 
   // ---- the grid ----
   final area = width * depth;
   final res = area < 40000 ? 0.15 : 0.25;
   const margin = 6.0;
   final ox = arr.minX - margin, oy = arr.minY - margin;
-  final nx = ((width + 2 * margin) / res).ceil() + 2, ny = ((depth + 2 * margin) / res).ceil() + 2;
+  final nx = ((width + 2 * margin) / res).ceil() + 2,
+      ny = ((depth + 2 * margin) / res).ceil() + 2;
   if (nx * ny * nLayers > 260e6) {
-    throw SliceException('Piece trop grande pour etre decoupee sur le telephone.');
+    throw SliceException(
+        'Piece trop grande pour etre decoupee sur le telephone.');
   }
 
   // triangles by layer
@@ -463,8 +491,12 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
       }
       if (pts.length != 2) continue;
       // outward normal -> direction of the boundary with the inside on its left
-      final ux = tris[k + 3] - tris[k], uy = tris[k + 4] - tris[k + 1], uz = tris[k + 5] - tris[k + 2];
-      final vx = tris[k + 6] - tris[k], vy = tris[k + 7] - tris[k + 1], vz = tris[k + 8] - tris[k + 2];
+      final ux = tris[k + 3] - tris[k],
+          uy = tris[k + 4] - tris[k + 1],
+          uz = tris[k + 5] - tris[k + 2];
+      final vx = tris[k + 6] - tris[k],
+          vy = tris[k + 7] - tris[k + 1],
+          vz = tris[k + 8] - tris[k + 2];
       final nxn = uy * vz - uz * vy, nyn = uz * vx - ux * vz;
       var p = pts[0], q = pts[1];
       final dx = q[0] - p[0], dy = q[1] - p[1];
@@ -478,7 +510,8 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
       if ((y1 - y0).abs() < 1e-12) continue;
       final up = y1 > y0;
       final ylo = up ? y0 : y1, yhi = up ? y1 : y0;
-      var j0 = ((ylo - oy) / res - 0.5).ceil(), j1 = ((yhi - oy) / res - 0.5).ceil() - 1;
+      var j0 = ((ylo - oy) / res - 0.5).ceil(),
+          j1 = ((yhi - oy) / res - 0.5).ceil() - 1;
       j0 = math.max(j0, 0);
       j1 = math.min(j1, ny - 1);
       for (var j = j0; j <= j1; j++) {
@@ -495,7 +528,8 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
         w += ev[q].d;
         if (w != 0) {
           final i0 = math.max(((ev[q].x - ox) / res - 0.5).ceil(), 0);
-          final i1 = math.min(((ev[q + 1].x - ox) / res - 0.5).ceil() - 1, nx - 1);
+          final i1 =
+              math.min(((ev[q + 1].x - ox) / res - 0.5).ceil() - 1, nx - 1);
           for (var i = i0; i <= i1; i++) {
             mask[e.key * nx + i] = 1;
           }
@@ -520,7 +554,12 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
   var curZ = 0.0;
   var firstMove = true;
 
-  const feedFirst = 30.0, feedOuter = 60.0, feedInner = 100.0, feedSparse = 120.0, feedSolid = 80.0, feedTravel = 250.0;
+  const feedFirst = 30.0,
+      feedOuter = 60.0,
+      feedInner = 100.0,
+      feedSparse = 120.0,
+      feedSolid = 80.0,
+      feedTravel = 250.0;
   final filArea = math.pi * math.pow(SliceSettings.filamentDia / 2, 2);
 
   String n3(double v) => v.toStringAsFixed(3);
@@ -551,7 +590,8 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
     if (d < 1e-6) return;
     final e = eFor(d, h);
     feed = capped(feed, h);
-    g.writeln('G1 X${n3(x)} Y${n3(y)} E${e.toStringAsFixed(4)} F${(feed * 60).round()}');
+    g.writeln(
+        'G1 X${n3(x)} Y${n3(y)} E${e.toStringAsFixed(4)} F${(feed * 60).round()}');
     seconds += d / feed;
     extruded += e;
     rec?.addAll([curX, curY, x, y]);
@@ -571,7 +611,8 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
 
   // header and start
   g.writeln('; Linea Measure - ${s.name}');
-  g.writeln('; layers ${nLayers}, layer height ${lh}, walls ${s.walls}, infill ${s.infill}%, ${fil.label}, nozzle ${s.nozzle}');
+  g.writeln(
+      '; layers ${nLayers}, layer height ${lh}, walls ${s.walls}, infill ${s.infill}%, ${fil.label}, nozzle ${s.nozzle}');
   g.writeln('M17');
   g.writeln('G90');
   g.writeln('M83');
@@ -657,7 +698,9 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
       g.writeln('G1 Z${n3(z + 3)} F1200');
       final start = cachedSkirt.isNotEmpty
           ? cachedSkirt.first.first
-          : (cachedWalls.isNotEmpty ? cachedWalls.first.loop.first : Offset(curX, curY));
+          : (cachedWalls.isNotEmpty
+              ? cachedWalls.first.loop.first
+              : Offset(curX, curY));
       travel(start.dx, start.dy, retract: false);
       g.writeln('G1 Z${n3(z)} F600');
     } else {
@@ -692,9 +735,11 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
       final outer = wl.outer;
       travel(loop.first.dx, loop.first.dy);
       for (var i = 1; i < loop.length; i++) {
-        line(loop[i].dx, loop[i].dy, h, outer ? speedOuter : speedInner, wallRec);
+        line(loop[i].dx, loop[i].dy, h, outer ? speedOuter : speedInner,
+            wallRec);
       }
-      line(loop.first.dx, loop.first.dy, h, outer ? speedOuter : speedInner, wallRec);
+      line(loop.first.dx, loop.first.dy, h, outer ? speedOuter : speedInner,
+          wallRec);
     }
 
     // infill: solid where there is air above or below within a few layers, sparse elsewhere
@@ -713,7 +758,10 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
     void fillPass(bool wantSolid, double spacing, double feed, double angle) {
       final ca = math.cos(angle), sa = math.sin(angle);
       // the box of the part in the rotated frame (u along the line, v across)
-      var uMin = double.infinity, uMax = -double.infinity, vMin = double.infinity, vMax = -double.infinity;
+      var uMin = double.infinity,
+          uMax = -double.infinity,
+          vMin = double.infinity,
+          vMax = -double.infinity;
       for (final c in [
         Offset(arr.minX, arr.minY),
         Offset(arr.maxX, arr.minY),
@@ -728,16 +776,21 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
       }
       final step = res * 0.7;
       var parity = 0;
-      for (var v = (vMin / spacing).floor() * spacing; v <= vMax; v += spacing) {
+      for (var v = (vMin / spacing).floor() * spacing;
+          v <= vMax;
+          v += spacing) {
         final segs = <(double, double)>[];
         double? from;
         for (var u = uMin; u <= uMax; u += step) {
           final x = u * ca - v * sa, y = u * sa + v * ca;
-          final ci = ((x - ox) / res - 0.5).round(), cj = ((y - oy) / res - 0.5).round();
+          final ci = ((x - ox) / res - 0.5).round(),
+              cj = ((y - oy) / res - 0.5).round();
           var inside = false;
           if (ci >= 0 && ci < nx && cj >= 0 && cj < ny) {
             final idx = cj * nx + ci;
-            inside = mask[idx] == 1 && fld[idx] >= threshold && ((solid[idx] == 1) == wantSolid);
+            inside = mask[idx] == 1 &&
+                fld[idx] >= threshold &&
+                ((solid[idx] == 1) == wantSolid);
           }
           if (inside) {
             from ??= u;
@@ -750,7 +803,8 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
         if (segs.isEmpty) continue;
         final ordered = parity.isEven ? segs : segs.reversed.toList();
         for (final sg in ordered) {
-          final a = parity.isEven ? sg.$1 : sg.$2, b = parity.isEven ? sg.$2 : sg.$1;
+          final a = parity.isEven ? sg.$1 : sg.$2,
+              b = parity.isEven ? sg.$2 : sg.$1;
           travel(a * ca - v * sa, a * sa + v * ca);
           line(b * ca - v * sa, b * sa + v * ca, h, feed, fillRec);
         }
@@ -767,7 +821,8 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
       fillPass(false, spacing, first ? feedFirst : feedSparse, angle);
     }
 
-    preview.add(LayerPreview(z, Float32List.fromList(wallRec), Float32List.fromList(fillRec)));
+    preview.add(LayerPreview(
+        z, Float32List.fromList(wallRec), Float32List.fromList(fillRec)));
     onProgress?.call(0.25 + 0.75 * (li + 1) / nLayers);
   }
   cachedMask = null;
@@ -778,7 +833,8 @@ SliceResult slice(List<SlicePart> parts, SliceSettings s, {void Function(double)
   g.writeln('M140 S0');
   g.writeln('M106 S0');
   g.writeln('G1 Z${n3(math.min(s.maxZ - 2, curZ + 10))} F1200');
-  g.writeln('G1 X${n3(s.bedX / 2)} Y${n3(s.bedY - 10)} F${(feedTravel * 60).round()}');
+  g.writeln(
+      'G1 X${n3(s.bedX / 2)} Y${n3(s.bedY - 10)} F${(feedTravel * 60).round()}');
   g.writeln('M84');
 
   final mm = extruded;

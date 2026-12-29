@@ -8,7 +8,7 @@ import '../models/box_project.dart';
 import '../models/gear_library.dart';
 import '../models/plate_library.dart';
 import '../models/cad_files.dart';
-import 'box_page.dart';
+import 'model_details.dart';
 import 'cad_page.dart';
 import 'gear_details.dart';
 import 'gear_widgets.dart';
@@ -118,11 +118,11 @@ class _LibraryPageState extends State<LibraryPage> {
         : e.plate != null
             ? PlateDetailPage(plate: e.plate!)
             : e.box!.cadCode != null
-                ? CadPage(project: e.box, client: widget.client)
-                : BoxPage(
-                    client: widget.client ?? CaliperClient(),
+                ? CadPage(
                     project: e.box,
-                    printer: widget.printer);
+                    client: widget.client,
+                    printer: widget.printer)
+                : ModelDetailPage(project: e.box!);
     await Navigator.of(context)
         .push(MaterialPageRoute<bool>(builder: (_) => page));
     if (mounted) _reload();
@@ -323,7 +323,7 @@ class _LibraryPageState extends State<LibraryPage> {
         Text(b.cadCode != null
             ? 'CAO par IA'
             : s == null
-                ? 'Boite  -  en cours'
+                ? 'Modelisation 3D'
                 : 'Boite  -  interieur ${n('width')} x ${n('depth')} x ${n('height')} mm'),
         Text(
             '${_date(b.updatedAt)}${b.spent > 0 ? '  -  IA : ${usd(b.spent)}' : ''}',

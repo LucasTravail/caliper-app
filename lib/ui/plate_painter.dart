@@ -389,7 +389,8 @@ class _DxfPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final b = dxfBounds(entities);
-    final w = math.max(b.maxX - b.minX, 1e-6), h = math.max(b.maxY - b.minY, 1e-6);
+    final w = math.max(b.maxX - b.minX, 1e-6),
+        h = math.max(b.maxY - b.minY, 1e-6);
     final small = math.min(size.width, size.height);
     // a margin of 10 % (at least 6 px, at most 24 px): a thumbnail uses its whole square
     final m = (small * 0.10).clamp(6.0, 24.0);
@@ -423,6 +424,7 @@ class _DxfPainter extends CustomPainter {
       }
     }
   }
+
   @override
   bool shouldRepaint(_DxfPainter old) =>
       old.entities != entities || old.color != color;
