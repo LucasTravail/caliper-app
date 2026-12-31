@@ -178,8 +178,38 @@ def main() -> None:
                     with open(f"{out}/illus_{k}.stl", "wb") as f:
                         f.write(b"Linea".ljust(80, b" ") + struct.pack("<I", total) + tris)
                     illus.append({"q": str(qid), "option": str(opt), "tris": total, "colors": colors})
+        def overlaps() -> list[str]:
+            """Matter in the same place: a printed piece through the real object, or two pieces through each other."""
+            def bodies(v):
+                return [b for w, _ in elements(v)[:80] for x in (w.vals() if hasattr(w, "vals") else [w])
+                        if hasattr(x, "Solids") for b in x.Solids()]
+
+            def common(a, b):
+                total = 0.0
+                for x in a:
+                    for y in b:
+                        p, q = x.BoundingBox(), y.BoundingBox()
+                        if (p.xmin > q.xmax or q.xmin > p.xmax or p.ymin > q.ymax or q.ymin > p.ymax
+                                or p.zmin > q.zmax or q.zmin > p.zmax):
+                            continue
+                        total += sum(s.Volume() for s in x.intersect(y).Solids())
+                return total
+
+            if not (isinstance(named, dict) and named):
+                return []
+            mine = [(str(k), bodies(v)) for k, v in list(named.items())[:20]]
+            real = [(str(k), bodies(v)) for k, v in list(refs.items())[:4]]
+            found = [f"{k} traverse l'objet reel {n} ({c:.1f} mm3)" for k, a in mine for n, b in real if (c := common(a, b)) > 1]
+            found += [f"{k} et {n} se chevauchent ({c:.1f} mm3)"
+                      for i, (k, a) in enumerate(mine) for n, b in mine[i + 1:] if (c := common(a, b)) > 1]
+            return found
+
+        try:
+            clashes = overlaps()
+        except Exception:  # noqa: BLE001 - a check that fails never loses a built part
+            clashes = []
         print(json.dumps({
-            "ok": True, "volume": round(vol, 2),
+            "ok": True, "overlaps": clashes, "volume": round(vol, 2),
             "bbox": [round(bb.xlen, 2), round(bb.ylen, 2), round(bb.zlen, 2)],
             "solids": len(comp.Solids()), "parts": parts, "illus": illus,
         }))
