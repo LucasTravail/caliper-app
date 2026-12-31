@@ -49,11 +49,9 @@ SmoothMesh smoothMesh(Float32List src,
   }
 
   // the corners that meet at the same point
-  int key(double x, double y, double z) =>
-      ((x * 500).round() * 73856093) ^
-      ((y * 500).round() * 19349663) ^
-      ((z * 500).round() * 83492791);
-  final groups = <int, List<int>>{};
+  (int, int, int) key(double x, double y, double z) =>
+      ((x * 500).round(), (y * 500).round(), (z * 500).round());
+  final groups = <(int, int, int), List<int>>{};
   for (var c = 0; c < n * 3; c++) {
     groups
         .putIfAbsent(

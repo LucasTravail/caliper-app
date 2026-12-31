@@ -17,6 +17,9 @@ void main() {
   runApp(const CaliperApp());
 }
 
+/// For the test bench on PC, which shows the screens of the app with the same look.
+ThemeData caliperTheme() => _theme();
+
 /// The Linea look: black and blue like the label of the caliper, gold for the premium parts; round cards, no heavy shadows.
 ThemeData _theme() {
   final scheme =

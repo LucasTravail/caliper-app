@@ -15,7 +15,11 @@ class GuidedItem {
       required this.how,
       required this.diagram,
       this.input,
-      this.fill = false});
+      this.fill = false,
+      this.initial});
+
+  /// A value already known, filled in before the measure.
+  final double? initial;
 
   /// A question whose answer takes the whole screen (a picture with it): not in a list that scrolls.
   final bool fill;
@@ -62,7 +66,7 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
 
   /// The measure that follows the zero step.
   int _zeroFor = 0;
-  late final List<double?> _values = List.filled(widget.items.length, null);
+  late final List<double?> _values = [for (final i in widget.items) i.initial];
   final TextEditingController _manual = TextEditingController();
   StreamSubscription<CaptureEvent>? _sub;
   bool _sawMove =
@@ -86,6 +90,8 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
     } else {
       _i = 0;
     }
+    final first = _n > 0 ? _values[0] : null;
+    if (first != null) _manual.text = first.toStringAsFixed(2);
   }
 
   @override

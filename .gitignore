@@ -44,3 +44,12 @@ server/.venv/
 server.log
 server/projects/
 tool/phone.png
+
+# Banc d essai : objets, photos et resultats restent sur ce PC (depot public)
+bench/cases/
+bench/runs/
+bench/web_build/
+/web/
+
+# Python
+__pycache__/

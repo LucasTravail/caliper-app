@@ -72,7 +72,10 @@ class CadDim {
 class CadQuestion {
   const CadQuestion(
       this.id, this.text, this.kind, this.unit, this.options, this.figure,
-      [this.dim, this.illus = const {}]);
+      [this.dim, this.illus = const {}, this.previous]);
+
+  /// A value already known for this question (sent by the test bench only).
+  final String? previous;
 
   /// For a choice: a small 3D scene per answer that shows its principle (binary STL and colour runs as [CadResult.colors]).
   final Map<String, ({Uint8List stl, List<int> colors})> illus;
@@ -108,6 +111,7 @@ class CadQuestion {
                   colors: colorRuns([e.value])
                 ),
         },
+        j['previous']?.toString(),
       );
 }
 

@@ -29,12 +29,10 @@ class MeshTopo {
     area = Float32List(count);
     vid = Int32List(count * 3);
     verts = [];
-    final ids = <int, int>{};
-    // a point to the nearest 0.01 mm, as one number (no two points share it)
-    int key(double x, double y, double z) =>
-        (((x * 100).round() + 524288) << 40) |
-        (((y * 100).round() + 524288) << 20) |
-        ((z * 100).round() + 524288);
+    // a point to the nearest 0.01 mm (a record: integers are not 64 bits in a browser)
+    final ids = <(int, int, int), int>{};
+    (int, int, int) key(double x, double y, double z) =>
+        ((x * 100).round(), (y * 100).round(), (z * 100).round());
     for (var i = 0; i < count; i++) {
       final k = i * 9;
       final ux = v[k + 3] - v[k],

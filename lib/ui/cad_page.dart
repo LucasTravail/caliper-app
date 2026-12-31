@@ -25,7 +25,7 @@ import 'figure_diagram.dart';
 import 'guided_measure.dart';
 import 'choice_answer.dart';
 import 'gear_details.dart' show safeFileName, shareBytes;
-import 'gear_widgets.dart' show GearViewer, renderMeshPng;
+import 'gear_widgets.dart' show GearViewer, ViewLink, renderMeshPng;
 import 'linea_brand.dart' show kLineaBlue, kPartColors;
 import 'ref_diagram.dart';
 import 'library_page.dart' show deleteProjectAsk;
@@ -45,7 +45,23 @@ class _Bubble {
 /// The part can be turned, faces can be picked to say "this one", the chat goes on to change it, and it is kept in the library.
 class CadPage extends StatefulWidget {
   const CadPage(
-      {super.key, this.project, this.client, this.network, this.printer});
+      {super.key,
+      this.project,
+      this.client,
+      this.network,
+      this.printer,
+      this.draft,
+      this.draftPhotos = const [],
+      this.viewOnly = false,
+      this.viewLink});
+
+  /// Only the 3D view of [project] and its tools, on the whole screen (the test bench on PC).
+  final bool viewOnly;
+  final ViewLink? viewLink;
+
+  /// A request and its photos already filled in (the test bench on PC).
+  final String? draft;
+  final List<Uint8List> draftPhotos;
 
   /// The 3D printer, to print the part from here.
   final PrinterClient? printer;
@@ -139,6 +155,8 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
     );
     final p = widget.project;
     if (p != null) _restore(p);
+    if (widget.draft != null) _input.text = widget.draft!;
+    _photos.addAll(widget.draftPhotos);
   }
 
   @override
@@ -1059,6 +1077,7 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
           partOf: multi ? parts.of : null,
           partColors: kPartColors,
           colors: _colorsOf(mesh),
+          link: widget.viewLink,
           hiddenParts: _hidden,
           cut: _cutOf(mesh),
         ),
@@ -1071,9 +1090,10 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _tool(Icons.touch_app_outlined, 'Choisir des faces',
-                  _toggleSelecting,
-                  on: _selecting),
+              if (!widget.viewOnly)
+                _tool(Icons.touch_app_outlined, 'Choisir des faces',
+                    _toggleSelecting,
+                    on: _selecting),
               _tool(Icons.straighten, 'Mesurer', _toggleMeasuring,
                   on: _measuring),
               _tool(
@@ -1111,7 +1131,8 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
                 ),
               if (_stl != null && widget.printer != null)
                 _tool(Icons.print_outlined, 'Imprimer', _openPrint),
-              _tool(
+              if (!widget.viewOnly)
+                _tool(
                   full ? Icons.fullscreen_exit : Icons.fullscreen,
                   full ? 'Quitter le plein ecran' : 'Plein ecran',
                   () => setState(() => _full = !_full)),
@@ -1255,6 +1276,15 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
         }
         _answers.clear();
         _choices.clear();
+        // a value already known for a question (the test bench keeps the measures): filled in, to be checked
+        for (final q in r.questions) {
+          if (q.previous == null) continue;
+          if (q.kind == 'choice') {
+            if (q.options.contains(q.previous)) _choices[q.id] = q.previous!;
+          } else {
+            _answer(q.id).text = q.previous!;
+          }
+        }
         _spent += r.costUsd;
         _log.add(_Bubble(
             false,
@@ -1414,7 +1444,13 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
                 GuidedItem(
                   letter: String.fromCharCode(65 + i),
                   title: qs[i].text,
-                  how: 'Mesurez la cote du dessin.',
+                  how: qs[i].previous == null
+                      ? 'Mesurez la cote du dessin.'
+                      : 'Valeur reprise d\'un essai precedent : verifiez-la.',
+                  initial: qs[i].isMeasure
+                      ? double.tryParse(
+                          _answer(qs[i].id).text.replaceAll(',', '.'))
+                      : null,
                   diagram: (ctx) =>
                       _diagram(qs[i], String.fromCharCode(65 + i)),
                   input: qs[i].isMeasure ? null : (ctx) => _answerInput(qs[i]),
@@ -1566,6 +1602,12 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final mesh = _mesh;
+    if (widget.viewOnly) {
+      return Scaffold(
+          body: mesh == null || mesh.count == 0
+              ? const SizedBox()
+              : _view(mesh, null));
+    }
     return PopScope(
         canPop: !_busy && !_full,
         onPopInvokedWithResult: (didPop, _) async {

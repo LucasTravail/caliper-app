@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Banc CAO</title>
+<style>
+:root{--bg:#0e1217;--panel:#161c24;--panel2:#1d2530;--line:#2a3441;--text:#e8eef5;--dim:#93a1b1;--blue:#2f8cff;--orange:#ff9800}
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,"Segoe UI",sans-serif}
+button,select,input,textarea{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:5px 10px}
+button{cursor:pointer}button:hover:not(:disabled){border-color:var(--blue)}button:disabled{opacity:.45;cursor:default}
+.primary{background:var(--blue);border-color:var(--blue)}.on{background:var(--orange);border-color:var(--orange);color:#111}
+body{display:grid;grid-template-rows:auto 1fr}
+header{display:flex;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);align-items:center;flex-wrap:wrap}
+.sp{flex:1}main{display:grid;grid-template-columns:1fr 1fr 412px;min-height:0}
+.side{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}.side.active{box-shadow:inset 0 0 0 2px var(--blue)}
+.bar{display:flex;gap:6px;padding:6px;align-items:center;flex-wrap:wrap}.bar select{min-width:0;flex:1}
+.side iframe{flex:1;min-height:0;width:100%;border:0;background:#0b0c0f}
+.stats{padding:8px;font-size:13px;background:var(--panel);border-top:1px solid var(--line);min-height:92px}.bad{color:#ff7b7b}.ok{color:#6fd68a}.dim{color:var(--dim)}
+aside{display:flex;flex-direction:column;min-height:0;background:var(--panel)}
+#chat{flex:1;overflow:auto;padding:10px}.msg{max-width:94%;margin:6px 0;padding:8px 12px;border-radius:12px;white-space:pre-wrap;word-wrap:break-word;background:var(--panel2)}
+.user{margin-left:auto;background:#1c3a63}.card{border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0}
+.card label{display:block;margin:8px 0 3px;font-weight:600;cursor:pointer}.card input{width:100%}
+#composer{border-top:1px solid var(--line);padding:8px;display:flex;gap:6px;flex-wrap:wrap}#text{flex:1 1 100%;min-height:54px;resize:vertical}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px;width:620px}
+dialog label{display:block;margin:10px 0 4px}dialog input[type=text],dialog textarea,dialog select{width:100%}
+#app{flex:1;border:0;width:100%;min-height:0;border-top:1px solid var(--line)}
+</style></head><body>
+<header>
+  <b>Banc CAO</b>
+  <select id="case"></select><button id="newCase">+ Objet</button><button id="editCase">Fiche</button>
+  <span class="sp"></span>
+  <span class="sp"></span>
+  <span id="total" class="dim"></span><button id="newVersion">+ Version</button><button id="runAll" class="primary">Tester tous les objets</button>
+</header>
+<main>
+  <section class="side" data-side="0"></section>
+  <section class="side" data-side="1"></section>
+  <aside>
+    <div class="bar"><b>L'app</b><select id="appVersion"></select></div>
+    <div class="bar"><button id="newChat">Nouveau chat</button><button id="resume" title="Continue dans l'app l'essai affiche du cote actif">Reprendre l'essai</button><button id="back">Revenir en arriere</button></div>
+    <iframe id="app" title="L'app"></iframe>
+  </aside>
+</main>
+<dialog id="dlg"><form method="dialog"><div id="form"></div><p style="text-align:right"><button value="no" formnovalidate>Annuler</button> <button value="ok" class="primary">Enregistrer</button></p></form></dialog>
+<script type="module" src="/static/app.js"></script>
+</body></html>

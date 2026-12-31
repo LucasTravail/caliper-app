@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../models/mesh_bsp.dart';
@@ -348,6 +349,13 @@ typedef ViewerOverlay = void Function(Canvas canvas, Size size,
 /// take seconds, and the screen would freeze (Android then closes the app). The part is drawn at once, sorted by depth.
 int gearViewerBackgroundFrom = 12000;
 
+/// Ties the camera of a viewer to another one (the test bench on PC, old and new side by side): [send] is told every move
+/// made by hand, [incoming] moves this one. A camera is [yaw, pitch, zoom, pan x, pan y].
+class ViewLink {
+  final incoming = ValueNotifier<List<double>?>(null);
+  void Function(List<double> camera)? send;
+}
+
 class GearViewer extends StatefulWidget {
   const GearViewer({
     super.key,
@@ -372,7 +380,11 @@ class GearViewer extends StatefulWidget {
     this.hiddenParts = const {},
     this.cut,
     this.colors,
+    this.link,
   });
+
+  /// The camera shared with another viewer; the mouse wheel then zooms too.
+  final ViewLink? link;
 
   /// The colour of each triangle of [mesh] (0xAARRGGBB, 0: the colour of its piece), as the assistant gave them; null: none.
   final Uint32List? colors;
@@ -453,9 +465,24 @@ class _GearViewerState extends State<GearViewer>
       _cy = 0,
       _cz = 0; // the centre of the bounding box of the part
 
+  void _follow() {
+    final c = widget.link?.incoming.value;
+    if (c == null || !mounted) return;
+    _move.stop();
+    setState(() {
+      _yaw = c[0];
+      _pitch = c[1];
+      _zoom = c[2];
+      _pan = Offset(c[3], c[4]);
+    });
+  }
+
+  void _tell() => widget.link?.send?.call([_yaw, _pitch, _zoom, _pan.dx, _pan.dy]);
+
   @override
   void initState() {
     super.initState();
+    widget.link?.incoming.addListener(_follow);
     _prepare();
     _setFocus(widget.focus);
     if (widget.animate) {
@@ -473,6 +500,7 @@ class _GearViewerState extends State<GearViewer>
 
   @override
   void dispose() {
+    widget.link?.incoming.removeListener(_follow);
     _move.dispose();
     super.dispose();
   }
@@ -849,6 +877,7 @@ class _GearViewerState extends State<GearViewer>
           if (_pitch > math.pi) _pitch -= 2 * math.pi;
           if (_pitch < -math.pi) _pitch += 2 * math.pi;
         }
+        _tell();
       }),
       child: _waiting
           ? const Center(
@@ -894,7 +923,18 @@ class _GearViewerState extends State<GearViewer>
       child: ClipRRect(
         borderRadius: BorderRadius.circular(widget.expand ? 0 : 12),
         child: Stack(children: [
-          Positioned.fill(child: view),
+          Positioned.fill(
+              child: widget.link == null
+                  ? view
+                  : Listener(
+                      onPointerSignal: (e) {
+                        if (e is! PointerScrollEvent) return;
+                        setState(() => _zoom =
+                            (_zoom * math.exp(-e.scrollDelta.dy * 0.001))
+                                .clamp(0.3, 14.0));
+                        _tell();
+                      },
+                      child: view)),
           if (widget.fullscreenButton)
             Positioned(
               top: 4,

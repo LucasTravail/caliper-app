@@ -80,7 +80,7 @@ class MeshBsp {
 /// Builds the tree of [tris] (9 numbers per triangle), with their corner [normals] and [origin] if any. [maxGrowth]: past this
 /// many times the triangles given, the parts left are no longer cut (sorted by depth instead).
 MeshBsp buildBsp(Float32List tris,
-    {Float32List? normals, Int32List? origin, double maxGrowth = 3}) {
+    {Float32List? normals, Int32List? origin, double maxGrowth = 8}) {
   final n0 = tris.length ~/ 9;
   final p = <double>[...tris];
   final nr = normals == null ? null : <double>[...normals];

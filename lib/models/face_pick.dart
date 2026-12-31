@@ -94,10 +94,8 @@ FaceInfo faceAround(GearMesh mesh, int seed) {
     cen[seed * 3 + 2].toDouble()
   ];
 
-  int key(double x, double y, double z) =>
-      ((x * 50).round() * 73856093) ^
-      ((y * 50).round() * 19349663) ^
-      ((z * 50).round() * 83492791);
+  (int, int, int) key(double x, double y, double z) =>
+      ((x * 50).round(), (y * 50).round(), (z * 50).round());
 
   Set<int> region(bool Function(int) ok) {
     // the candidates, then those connected to the seed through shared corners
@@ -105,7 +103,7 @@ FaceInfo faceAround(GearMesh mesh, int seed) {
       for (var i = 0; i < n; i++)
         if (i == seed || ok(i)) i
     ];
-    final byCorner = <int, List<int>>{};
+    final byCorner = <(int, int, int), List<int>>{};
     for (final i in cand) {
       for (var q = 0; q < 3; q++) {
         final k = i * 9 + q * 3;
