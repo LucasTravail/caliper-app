@@ -321,7 +321,7 @@ class _LibraryPageState extends State<LibraryPage> {
             overflow: TextOverflow.ellipsis),
         const SizedBox(height: 2),
         Text(b.cadCode != null
-            ? 'CAO par IA'
+            ? (b.aiLabel.isEmpty ? 'CAO par IA' : 'CAO par IA  -  ${b.aiLabel}')
             : s == null
                 ? 'Modelisation 3D'
                 : 'Boite  -  interieur ${n('width')} x ${n('depth')} x ${n('height')} mm'),

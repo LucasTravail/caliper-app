@@ -3,6 +3,8 @@ import 'dart:ui' show Offset;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../ai/ai_versions.dart' show aiFirstVersion, aiVersionsSince, versionsLabel;
+
 /// One thing seen on the flat view of a circuit board: a mounting hole, a connector, a component.
 class BoardPart {
   const BoardPart(this.id, this.label, this.kind, this.round, this.x0, this.y0,
@@ -169,7 +171,29 @@ class BoxProject {
     this.partTris = const [],
     this.colors = const [],
     this.partRef = const [],
+    this.aiVersions = const [],
+    this.aiPinned,
+    this.redoOf,
   });
+
+  /// CAO par IA: the versions of the AI that answered ("Vernier 0.2"), in the order they first did. Empty for a project
+  /// saved before they were noted: see [aiLabel].
+  List<String> aiVersions;
+
+  /// The version of the AI this project always asks for ("0.1"), when it was made again with another version to compare
+  /// (developer mode); null: the one in service.
+  String? aiPinned;
+
+  /// The name of the project this one was made again from.
+  String? redoOf;
+
+  /// What to show: "Vernier 0.2", "Vernier 0.1 puis 0.2"; for an AI project from before the versions were noted, the first
+  /// version; empty when it is not an AI project.
+  String get aiLabel {
+    if (aiVersions.isNotEmpty) return versionsLabel(aiVersions);
+    if (cadCode != null && updatedAt.isBefore(aiVersionsSince)) return aiFirstVersion;
+    return '';
+  }
 
   /// CAO par IA: the colours of the elements, as runs (number of triangles, 0xAARRGGBB or 0), in the order of the STL.
   List<int> colors;
@@ -223,6 +247,9 @@ class BoxProject {
         if (partTris.isNotEmpty) 'pt': partTris,
         if (colors.isNotEmpty) 'pc': colors,
         if (partRef.contains(true)) 'pf': partRef,
+        if (aiVersions.isNotEmpty) 'av': aiVersions,
+        if (aiPinned != null) 'ap': aiPinned,
+        if (redoOf != null) 'ro': redoOf,
       };
 
   factory BoxProject.fromJson(Map<String, dynamic> j) => BoxProject(
@@ -255,6 +282,9 @@ class BoxProject {
         colors: [
           for (final n in (j['pc'] as List? ?? const [])) (n as num).toInt()
         ],
+        aiVersions: [for (final n in (j['av'] as List? ?? const [])) '$n'],
+        aiPinned: j['ap'] as String?,
+        redoOf: j['ro'] as String?,
       );
 }
 

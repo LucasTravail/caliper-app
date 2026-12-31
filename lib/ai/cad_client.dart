@@ -137,7 +137,12 @@ class CadResult {
     this.referenceColors = const [],
     this.partRef = const [],
     this.refCode,
+    this.aiVersion,
+    this.aiName,
   });
+
+  /// The version of the AI that answered: "0.2", and its name "Vernier 0.2" (null from an older server).
+  final String? aiVersion, aiName;
 
   /// For each of [partNames]: whether it is the real object the part is built on (a board, a motor), shown but not exported.
   final List<bool> partRef;
@@ -207,6 +212,8 @@ class CadResult {
           if (p is Map) p['ref'] == true
       ],
       refCode: j['ref_code'] as String?,
+      aiVersion: j['ai_version'] as String?,
+      aiName: j['ai_name'] as String?,
       colors: colorRuns(j['parts']),
       referenceColors: colorRuns(j['ref_parts']),
       tokensIn: ((j['tokens_in'] ?? 0) as num).toInt(),
@@ -219,7 +226,7 @@ class CadResult {
 }
 
 class CadClient {
-  /// One turn. [messages] = {role: user|assistant, content}; the last one is the user's. [code] = the current version of the part, if any.
+  /// One turn. [aiVersion]: a version of the AI other than the current one ("0.1"). [messages] = {role: user|assistant, content}; the last one is the user's. [code] = the current version of the part, if any.
   static Future<CadResult> design({
     required String url,
     required String token,
@@ -227,6 +234,7 @@ class CadClient {
     String? code,
     String? refCode,
     List<Uint8List> images = const [],
+    String? aiVersion,
     http.Client? client,
   }) async {
     final c = client ?? http.Client();
@@ -245,6 +253,8 @@ class CadClient {
                 'ref_code': refCode,
               if (images.isNotEmpty)
                 'images': [for (final i in images) base64Encode(i)],
+              // another version of the AI than the one in service (developer mode)
+              if (aiVersion != null) 'ai_version': aiVersion,
             }),
           )
           .timeout(const Duration(minutes: 12));

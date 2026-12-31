@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../ai/ai_versions.dart' show DevMode, aiName;
+
 import '../models/plate_mesh.dart' show buildPlateMesh;
 import '../printer/bambu.dart';
 import '../printer/slicer.dart' show SlicePart;
@@ -49,6 +51,22 @@ class AccountPage extends StatelessWidget {
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(builder: (_) => const PremiumPage())),
+            ),
+          ),
+          const SizedBox(height: 20),
+          Text('Developpement', style: text.titleMedium),
+          const SizedBox(height: 6),
+          Card(
+            child: ValueListenableBuilder<bool>(
+              valueListenable: DevMode.on,
+              builder: (context, on, _) => SwitchListTile(
+                secondary: Icon(Icons.science_outlined, color: c.primary),
+                title: const Text('Mode developpeur'),
+                subtitle: const Text(
+                    'Refaire un projet avec une autre version de $aiName, l\'IA de CAO, pour comparer.'),
+                value: on,
+                onChanged: DevMode.set,
+              ),
             ),
           ),
         ],

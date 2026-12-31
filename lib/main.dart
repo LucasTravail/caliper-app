@@ -2,6 +2,7 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 
+import 'ai/ai_versions.dart' show DevMode;
 import 'ble/caliper_client.dart';
 import 'printer/print_watch.dart';
 import 'printer/printer_client.dart';
@@ -14,6 +15,8 @@ void main() {
     CaliperClient.bridgeUrl = const String.fromEnvironment('CALIPER_BRIDGE',
         defaultValue: 'ws://127.0.0.1:8765/caliper');
   }
+  WidgetsFlutterBinding.ensureInitialized();
+  DevMode.load(); // the developer tools show up as soon as it is read
   runApp(const CaliperApp());
 }
 

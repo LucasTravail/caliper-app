@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 
+import '../ai/ai_versions.dart';
 import '../ai/cad_background.dart';
 import '../ai/cad_client.dart';
 import '../ble/caliper_client.dart';
@@ -32,10 +33,13 @@ import 'library_page.dart' show deleteProjectAsk;
 import 'ai_model_picker.dart' show usd;
 
 class _Bubble {
-  _Bubble(this.user, this.text, [this.photos = 0, this.cost = 0]);
+  _Bubble(this.user, this.text, [this.photos = 0, this.cost = 0, this.ai]);
   final bool user;
   final String text;
   final int photos;
+
+  /// The version of the AI that wrote this answer ("Vernier 0.2"), null for the user's messages and old answers.
+  final String? ai;
 
   /// What the answer cost (US dollars), 0 for the user's messages.
   final double cost;
@@ -53,7 +57,14 @@ class CadPage extends StatefulWidget {
       this.draft,
       this.draftPhotos = const [],
       this.viewOnly = false,
-      this.viewLink});
+      this.viewLink,
+      this.aiVersion,
+      this.draftName,
+      this.redoOf});
+
+  /// Developer mode, "do it again with another version": the version of the AI this new project always asks for ("0.1"),
+  /// its name, and the name of the project it is made again from.
+  final String? aiVersion, draftName, redoOf;
 
   /// Only the 3D view of [project] and its tools, on the whole screen (the test bench on PC).
   final bool viewOnly;
@@ -109,6 +120,10 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
   final _faces = <FaceInfo>[];
   late final Dictation _dictation;
   String _id = DateTime.now().microsecondsSinceEpoch.toString();
+
+  /// The versions of the AI that answered ("Vernier 0.2"), the one this project always asks for, the project it was redone from.
+  final _aiVersions = <String>[];
+  String? _pinned, _redoOf;
   bool _nameAuto = true;
   Uint8List? _stl, _step;
   String? _code;
@@ -156,6 +171,12 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
     final p = widget.project;
     if (p != null) _restore(p);
     if (widget.draft != null) _input.text = widget.draft!;
+    _pinned = widget.aiVersion;
+    _redoOf = widget.redoOf;
+    if (widget.draftName != null) {
+      _name.text = widget.draftName!;
+      _nameAuto = false;
+    }
     _photos.addAll(widget.draftPhotos);
   }
 
@@ -185,10 +206,17 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
     _partTris = p.partTris;
     _colors = p.colors;
     _partRef = p.partRef;
+    _aiVersions.addAll(p.aiVersions);
+    _pinned = p.aiPinned;
+    _redoOf = p.redoOf;
     _history.addAll(p.history);
     for (final l in p.log) {
-      _log.add(_Bubble(l['u'] == true, (l['t'] ?? '').toString(),
-          (l['p'] as num?)?.toInt() ?? 0, (l['c'] as num?)?.toDouble() ?? 0));
+      _log.add(_Bubble(
+          l['u'] == true,
+          (l['t'] ?? '').toString(),
+          (l['p'] as num?)?.toInt() ?? 0,
+          (l['c'] as num?)?.toDouble() ?? 0,
+          l['v'] as String?));
     }
     _spent = p.spent;
     final f = await CadFiles.read(p.id);
@@ -228,7 +256,13 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
       history: _history,
       log: [
         for (final b in _log)
-          {'u': b.user, 't': b.text, 'p': b.photos, if (b.cost > 0) 'c': b.cost}
+          {
+            'u': b.user,
+            't': b.text,
+            'p': b.photos,
+            if (b.cost > 0) 'c': b.cost,
+            if (b.ai != null) 'v': b.ai
+          }
       ],
       model: 'cad',
       spent: _spent,
@@ -238,6 +272,9 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
       partTris: _partTris,
       colors: _colors,
       partRef: _partRef,
+      aiVersions: _aiVersions,
+      aiPinned: _pinned,
+      redoOf: _redoOf,
     ));
   }
 
@@ -1243,6 +1280,7 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
         code: _code,
         refCode: _refCode,
         images: photos,
+        aiVersion: _pinned,
         client: widget.network,
       );
       if (!mounted) return;
@@ -1286,11 +1324,14 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
           }
         }
         _spent += r.costUsd;
+        final ai = r.aiName;
+        if (ai != null && !_aiVersions.contains(ai)) _aiVersions.add(ai);
         _log.add(_Bubble(
             false,
             r.message.isEmpty ? '(piece mise a jour)' : r.message,
             0,
-            r.costUsd));
+            r.costUsd,
+            ai));
         if (_nameAuto && r.title != null) _name.text = r.title!;
       });
       finished = true;
@@ -1569,6 +1610,81 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
     }
   }
 
+  /// Developer mode: a new project with the first request of this one (its text and photos), answered by the version of
+  /// the AI chosen, to compare the two. The new project keeps asking that version.
+  Future<void> _redo() async {
+    List<AiVersion> versions;
+    try {
+      versions = await AiVersion.fetch(client: widget.network);
+    } on PlateVisionException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+      return;
+    }
+    if (!mounted) return;
+    final used = _aiVersions.isEmpty
+        ? (_code != null ? aiFirstVersion : '')
+        : _aiVersions.last;
+    final v = await showDialog<AiVersion>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Refaire avec la version...'),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(
+                'La meme demande et les memes photos, dans un nouveau projet.${used.isEmpty ? '' : ' Celui-ci : $used.'}',
+                style: Theme.of(ctx).textTheme.bodySmall),
+          ),
+          for (final x in versions.reversed)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, x),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                    '${x.name}${x.current ? '  (en service)' : ''}${x.name == used ? '  - celle de ce projet' : ''}'),
+                subtitle: x.note.isEmpty ? null : Text(x.note),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (v == null || !mounted) return;
+    final first = _log.firstWhere((b) => b.user, orElse: () => _log.first);
+    final text = first.text == '(photos)'
+        ? ''
+        : first.text.replaceFirst(RegExp(r'\n\(\d+ faces? choisies?\)$'), '');
+    final photos = await _firstPhotos();
+    if (!mounted) return;
+    final base = _redoOf ?? (_name.text.trim().isEmpty ? 'Piece' : _name.text.trim());
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => CadPage(
+              client: widget.client,
+              printer: widget.printer,
+              network: widget.network,
+              draft: text,
+              draftPhotos: photos,
+              aiVersion: v.current ? null : v.id,
+              draftName: '$base - ${v.name}',
+              redoOf: base,
+            )));
+  }
+
+  /// The photos sent with the first message of this project (kept as <id>_photo_<time>_<n>.jpg: the earliest time).
+  Future<List<Uint8List>> _firstPhotos() async {
+    final files = await CadFiles.photos(_id);
+    final re = RegExp(r'_photo_(\d+)_(\d+)\.jpg$');
+    final keyed = [
+      for (final f in files)
+        if (re.firstMatch(f.path) case final m?)
+          (int.parse(m.group(1)!), int.parse(m.group(2)!), f)
+    ];
+    if (keyed.isEmpty) return const [];
+    final t0 = keyed.map((k) => k.$1).reduce(math.min);
+    final firsts = keyed.where((k) => k.$1 == t0).toList()
+      ..sort((a, b) => a.$2.compareTo(b.$2));
+    return [for (final k in firsts) await k.$3.readAsBytes()];
+  }
+
   void _reset() {
     _dictation.stop();
     setState(() {
@@ -1590,6 +1706,9 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
       _partRef = const [];
       _thumb = null;
       _thumbOf = null;
+      _aiVersions.clear();
+      _pinned = null;
+      _redoOf = null;
       _name.clear();
       _nameAuto = true;
       _error = null;
@@ -1642,6 +1761,16 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
                   overflow: TextOverflow.ellipsis),
             ),
             actions: [
+              // developer mode: the same request again, with another version of the AI, to compare
+              ValueListenableBuilder<bool>(
+                valueListenable: DevMode.on,
+                builder: (context, dev, _) => dev && _log.isNotEmpty && !_busy
+                    ? IconButton(
+                        tooltip: 'Refaire avec une autre version de l\'IA',
+                        icon: const Icon(Icons.difference_outlined),
+                        onPressed: _redo)
+                    : const SizedBox.shrink(),
+              ),
               if (_code != null && !_busy)
                 IconButton(
                     tooltip: 'Supprimer',
@@ -1785,10 +1914,14 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
                         ]),
                       ),
                     if (b.text != '(photos)') Text(b.text),
-                    if (b.cost > 0)
+                    if (b.cost > 0 || b.ai != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
-                        child: Text(usd(b.cost),
+                        child: Text(
+                            [
+                              if (b.ai != null) b.ai!,
+                              if (b.cost > 0) usd(b.cost)
+                            ].join('  -  '),
                             style: TextStyle(
                                 fontSize: 11, color: scheme.onSurfaceVariant)),
                       ),
