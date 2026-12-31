@@ -1,9 +1,30 @@
 {
   "name": "Vernier",
-  "current": "0.2",
+  "current": "0.3",
   "versions": [
-    {"id": "0.0", "dir": "0.0", "date": "2026-12-29", "note": "Premiere version : piece, modele de reference, questions illustrees"},
-    {"id": "0.1", "dir": "0.1", "date": "2026-12-31", "note": "Controle des collisions entre les pieces et la carte"},
-    {"id": "0.2", "dir": "", "date": "2026-12-31", "note": "Recherche internet, choix du couvercle et des ouvertures, sens des connecteurs"}
+    {
+      "id": "0.0",
+      "dir": "0.0",
+      "date": "2026-12-29",
+      "note": "Premiere version : piece, modele de reference, questions illustrees"
+    },
+    {
+      "id": "0.1",
+      "dir": "0.1",
+      "date": "2026-12-31",
+      "note": "Controle des collisions entre les pieces et la carte"
+    },
+    {
+      "id": "0.2",
+      "dir": "0.2",
+      "date": "2026-12-31",
+      "note": "Recherche internet, choix du couvercle et des ouvertures, sens des connecteurs"
+    },
+    {
+      "id": "0.3",
+      "dir": "",
+      "date": "2026-12-31",
+      "note": "Resume court et bouton Details, references lues ou demandees, questions : pas compris / je ne sais pas / reponse libre"
+    }
   ]
 }

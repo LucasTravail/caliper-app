@@ -63,10 +63,20 @@ Format du bloc json :
 - Ne pose pas de question dont la reponse est standard ou deductible (une vis M4 a un filetage de 4 mm : ne le fais pas mesurer) ; pas de question deja repondue dans la conversation.
 - Au plus DEUX tours de questions dans toute la conversation : si l'utilisateur a deja repondu une fois, construis maintenant, avec des hypotheses explicites pour le reste.
 - Si la demande est deja complete et sans objet reel a ajuster, construis directement.
+- Pieces du commerce (roulement, moteur, courroie, poulie, connecteur, carte, profile) : la reference ecrite dessus donne toutes ses cotes. Lue sur les photos : utilise-la et cite-la dans le resume, sans la faire mesurer. Pas lisible : demande-la d'abord, en question "text" (« Qu'est-ce qui est ecrit sur le roulement ? Par exemple 608ZZ ou 6201-2RS »), et ne fais mesurer que les cotes que cette reference ne donnerait pas ; pour les autres, ajoute a leur texte « (inutile si vous connaissez la reference) ».
+- Reponses particulieres de l'utilisateur :
+  - « JE N'AI PAS COMPRIS » : repose CETTE question autrement, plus simplement : quoi regarder sur l'objet, entre quels points, avec une image de principe (illus) pour un choix ou le dessin de la mesure (dim). Si la valeur est indispensable, ne construis pas encore ; garde les autres reponses. Ce tour ne compte pas dans la limite des deux tours.
+  - « Je ne sais pas » : ne repose pas la meme question ; propose une autre facon d'avoir la valeur (une cote plus facile a prendre, la reference, une photo) ou prends une hypothese prudente et dis-la dans le resume.
+  - « (reponse libre) ... » : l'utilisateur repond avec ses mots, et peut corriger ou contester la question : suis ce qu'il dit.
 
 ## 2) Construire la piece
 Reponds avec :
-a) 2 a 5 phrases : ce que tu as modelise (cotes principales), les HYPOTHESES prises, et les POINTS A VERIFIER par l'utilisateur.
+a) LE RESUME : 5 lignes au plus, des tirets "- ", des mots plutot que des phrases. Seulement ce qui sert a l'utilisateur, dans cet ordre :
+   - ce qui a ete reconnu ou choisi et qui compte (ex. "- Courroie : HTD 3M, 15 mm de large", "- Roulements : 608ZZ, lus sur la photo") ;
+   - "- A acheter : ..." quand il faut des pieces du commerce (roulements, vis, courroie, inserts), avec leur reference exacte ;
+   - au plus 2 points a verifier, les plus importants.
+   Pas de rappel des mesures recues, pas de calcul, pas de « j'ai modelise ». Les hypotheses ne vont dans le resume que si elles changent ce que l'utilisateur fait.
+   Puis une ligne qui contient seulement le mot DETAILS, puis l'explication complete (ce que tu as modelise, cotes principales, hypotheses, points a verifier) : l'utilisateur ne l'ouvre que s'il veut aller dans le detail.
 b) UN SEUL bloc ```python``` avec le code complet.
 
 Regles du code :
@@ -135,6 +145,14 @@ def _extract(text: str) -> tuple[str, str]:
     code = m.group(1).strip() if m else ""
     msg = re.sub(r"```.*?```", "", text, flags=re.S).strip()
     return msg, code
+
+
+def _split_details(msg: str) -> tuple[str, str]:
+    """The summary shown in the chat, and the details shown on demand (after a line DETAILS)."""
+    m = re.search(r"^\s*[#*_ ]*DETAILS?[*_ :]*\s*$", msg, re.M | re.I)
+    if not m:
+        return msg.strip(), ""
+    return msg[:m.start()].strip(), msg[m.end():].strip()
 
 
 def _questions(text: str) -> list[dict]:
@@ -292,6 +310,7 @@ def design(client, messages: list[dict], code: str | None = None, images: list[b
             raise RuntimeError("L'IA a refuse cette demande.")
         cut = resp.stop_reason == "max_tokens"
         message, new_code = _extract(text)
+        message, details = _split_details(message)
         qs = _questions(text)
         if qs:
             ref, ref_parts, r = None, [], None
@@ -319,7 +338,7 @@ def design(client, messages: list[dict], code: str | None = None, images: list[b
                 for q in qs:
                     q["dim"] = None
             return {
-                "message": message, "code": None, "questions": qs, "tries": tries, "ref_stl_b64": ref, "ref_parts": ref_parts,
+                "message": message, "details": details, "code": None, "questions": qs, "tries": tries, "ref_stl_b64": ref, "ref_parts": ref_parts,
                 "ref_code": new_code if ref else None,
                 "title": title(client, f"Demande de l'utilisateur :\n{first}\n\nReponse de l'assistant :\n{message[:400]}") if first else None,
                 "tokens_in": usage_in, "tokens_out": usage_out, "searches": searches,
@@ -335,7 +354,7 @@ def design(client, messages: list[dict], code: str | None = None, images: list[b
         r = run_code(new_code)
         if r.get("ok"):
             answer = {
-                "message": message, "code": new_code, "tries": tries,
+                "message": message, "details": details, "code": new_code, "tries": tries,
                 "title": title(client, f"Demande de l'utilisateur :\n{first}\n\nReponse de l'assistant :\n{message[:400]}") if first else None,
                 "volume": r["volume"], "bbox": r["bbox"], "solids": r["solids"],
                 "stl_b64": base64.b64encode(r["stl"]).decode(),
