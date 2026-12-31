@@ -36,9 +36,10 @@ class Plan {
 }
 
 const plans = [
-  Plan('decouverte', 'Decouverte', 0, 30, 'Essayer la CAO par IA.', [
+  // 100 jetons = 1 USD of real AI cost a month: enough to try it for real, each month, and see that the plan is worth it
+  Plan('decouverte', 'Decouverte', 0, 100, 'Essayer la CAO par IA.', [
     'Mesure en direct, references normalisees',
-    '30 jetons par mois : environ 1 piece simple',
+    '100 jetons par mois : 2 a 4 pieces simples',
   ]),
   Plan('maker', 'Maker', 6.99, 250, 'Quelques pieces par mois.', [
     '250 jetons par mois : 6 a 10 pieces',

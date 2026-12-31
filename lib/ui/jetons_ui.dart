@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/jetons.dart';
+import 'energy_capsule.dart';
 import 'premium.dart' show kGold, kGoldGradient;
 
 String _day(DateTime d) =>
@@ -37,7 +38,7 @@ class JetonGauge extends StatelessWidget {
         );
         if (compact) {
           return Row(children: [
-            Icon(Icons.toll, size: 16, color: color),
+            EnergyCapsule(height: 18, fill: j.gauge, color: color, glow: false),
             const SizedBox(width: 6),
             Expanded(child: bar),
             const SizedBox(width: 8),
@@ -50,6 +51,8 @@ class JetonGauge extends StatelessWidget {
         }
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            EnergyCapsule(height: 46, fill: j.gauge, color: color),
+            const SizedBox(width: 12),
             Text('${j.monthlyLeft}',
                 style: text.headlineMedium
                     ?.copyWith(color: color, fontWeight: FontWeight.w800)),
@@ -116,10 +119,12 @@ class RechargeButton extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             child: Row(children: [
               Container(
-                width: 44,
-                height: 44,
-                decoration: const BoxDecoration(color: Color(0xFF3B2A00), shape: BoxShape.circle),
-                child: const Icon(Icons.bolt, color: kGold, size: 28),
+                width: 46,
+                height: 50,
+                decoration: BoxDecoration(
+                    color: const Color(0xFF3B2A00), borderRadius: BorderRadius.circular(14)),
+                alignment: Alignment.center,
+                child: const EnergyCapsule(height: 40),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -215,15 +220,21 @@ Widget _rechargeRow(BuildContext context, Recharge x, Plan plan) {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(children: [
-          const Icon(Icons.toll, color: kGold),
-          const SizedBox(width: 12),
+          SizedBox(
+            width: 50,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: CapsuleStack(count: recharges.indexOf(x) + 1, height: 26),
+            ),
+          ),
+          const SizedBox(width: 6),
           Expanded(child: Text(jetonsText(x.jetons), style: text.titleMedium)),
-          if (plan.rechargeOff > 0) ...[
-            Text(eur(x.priceEur),
-                style: text.bodySmall?.copyWith(decoration: TextDecoration.lineThrough, color: Colors.white54)),
-            const SizedBox(width: 8),
-          ],
-          FilledButton.tonal(onPressed: () => Navigator.pop(context, x), child: Text(eur(price))),
+          Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+            if (plan.rechargeOff > 0)
+              Text(eur(x.priceEur),
+                  style: text.bodySmall?.copyWith(decoration: TextDecoration.lineThrough, color: Colors.white54)),
+            FilledButton.tonal(onPressed: () => Navigator.pop(context, x), child: Text(eur(price))),
+          ]),
         ]),
       ),
     ),
