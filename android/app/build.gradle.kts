@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -30,11 +32,28 @@ android {
         versionName = flutter.versionName
     }
 
+    // One key shared by every PC (private/signing/, not in git): Android refuses to update an app signed
+    // with another key, and uninstalling it erases the library. Without that folder, the PC's own debug key is used.
+    val sharedSigning = rootProject.file("../private/signing/signing.properties")
+    val shared = sharedSigning.exists()
+    signingConfigs {
+        if (shared) {
+            val p = Properties().apply { sharedSigning.inputStream().use { load(it) } }
+            create("shared") {
+                storeFile = File(sharedSigning.parentFile, p.getProperty("storeFile"))
+                storePassword = p.getProperty("storePassword")
+                keyAlias = p.getProperty("keyAlias")
+                keyPassword = p.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (shared) signingConfig = signingConfigs.getByName("shared")
+        }
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (shared) "shared" else "debug")
         }
     }
 }

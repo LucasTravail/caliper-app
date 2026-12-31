@@ -70,6 +70,16 @@ Pour ne pas se fermer la porte :
 3. `flutter analyze ; flutter test ; flutter run`. Sans Caliper : bouton « Essayer sans Caliper (demo) ».
 4. Premier vrai test avec le materiel : le Caliper doit etre allume ; l'app le cherche par UUID de service et se connecte.
 
+## Deux PC (bureau et maison) : ne pas perdre la bibliotheque
+La bibliotheque (projets, engrenages, plaques, photos, fichiers 3D) est **sur le telephone**, dans les donnees de l'app.
+Android refuse de mettre a jour une app signee avec une autre cle, et la desinstaller efface la bibliotheque.
+* Les deux PC signent avec **la meme cle** : `private/signing/` (hors git, copie dans `OneDrive - LOSUD\Caliper-prive\signing`).
+  `android/app/build.gradle.kts` l'utilise si elle est la ; sinon il prend la cle debug du PC (a eviter).
+* Sur un PC neuf : copier ce dossier `signing` dans `private/`, ainsi que `private/cad.json`.
+* Mettre a jour le telephone **uniquement** avec `tool\install_apk.ps1` : sauvegarde dans `private/backups/`, jamais de desinstallation,
+  `-Restore <fichier.tar>` pour remettre une sauvegarde.
+* Ne jamais desinstaller l'app pour contourner une erreur de signature.
+
 ## Etat connu et limites a savoir
 * Ce code a ete ecrit **sans pouvoir le compiler** sur la machine de creation (pas de Flutter installe) : la premiere chose a faire est
   `flutter analyze` et corriger ce qui sort (les API de `flutter_blue_plus` 1.x ont ete utilisees de memoire).

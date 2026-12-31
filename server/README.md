@@ -30,7 +30,8 @@ Une seule connexion Bluetooth a la fois : le Caliper ne doit pas etre connecte a
 * Le telephone doit etre sur le meme Wi-Fi que le PC (adresse `http://192.168.1.121:8765`). Pare-feu Windows, une fois, en administrateur :
   `New-NetFirewallRule -DisplayName "Caliper CAO (8765)" -Direction Inbound -Protocol TCP -LocalPort 8765 -Action Allow -RemoteAddress LocalSubnet -Profile Any`
 * Construire l'app avec l'adresse et le jeton integres (rien a saisir) :
-  `flutter build apk --debug --dart-define-from-file=private/cad.json` puis `adb -s R5CX635ACJZ install -r build/app/outputs/flutter-apk/app-debug.apk`.
+  `powershell -ExecutionPolicy Bypass -File tool\install_apk.ps1` (construit, sauvegarde la bibliotheque du telephone dans `private/backups/`, installe).
+  Il exige la cle commune `private/signing/` : voir « Deux PC » dans `CLAUDE.md`.
   Ne jamais publier cet APK (le depot est public, l'APK contient le jeton).
 
 ## Essai sur le PC
