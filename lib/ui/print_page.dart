@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/gear.dart' show GearMesh;
 import '../models/plate_mesh.dart' show buildPlateMesh;
@@ -98,6 +99,10 @@ class _PrintPageState extends State<PrintPage> {
   String? _profilesError;
   bool _supports = false;
 
+  // the calibrations the printer does before printing: all off by default (the start is much faster), remembered
+  bool _bedLevel = false, _vibration = false, _flowCali = false;
+  static const _calKeys = ('print_cal_bed', 'print_cal_vibration', 'print_cal_flow');
+
   /// How fine, as a share of the nozzle diameter: 0.3 fine, 0.4 beautiful, 0.5 standard, 0.7 fast (0.12 / 0.16 / 0.20 / 0.28 mm for a 0.4 nozzle).
   double _layerFactor = 0.5;
   int _walls = 3, _infill = 15;
@@ -124,6 +129,7 @@ class _PrintPageState extends State<PrintPage> {
   void initState() {
     super.initState();
     _rebuildScene();
+    _loadCalibrations();
     _pc.addListener(_onPrinter);
     WidgetsBinding.instance.addPostFrameCallback((_) => _onPrinter());
   }
@@ -145,6 +151,23 @@ class _PrintPageState extends State<PrintPage> {
     final pick = loaded.firstWhere((t) => t.globalIndex == now,
         orElse: () => loaded.first);
     setState(() => _choose(pick));
+  }
+
+  Future<void> _loadCalibrations() async {
+    final p = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _bedLevel = p.getBool(_calKeys.$1) ?? false;
+      _vibration = p.getBool(_calKeys.$2) ?? false;
+      _flowCali = p.getBool(_calKeys.$3) ?? false;
+    });
+  }
+
+  Future<void> _saveCalibrations() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_calKeys.$1, _bedLevel);
+    await p.setBool(_calKeys.$2, _vibration);
+    await p.setBool(_calKeys.$3, _flowCali);
   }
 
   void _choose(AmsTray t) {
@@ -418,6 +441,9 @@ class _PrintPageState extends State<PrintPage> {
               model: p.model,
               tray: tray,
               md5: md5.convert(_package!).toString(),
+              bedLevelling: _bedLevel,
+              vibration: _vibration,
+              flowCali: _flowCali,
               url: url),
           wait: widget.startWait);
       if (outcome != StartOutcome.refused) break;
@@ -688,6 +714,27 @@ class _PrintPageState extends State<PrintPage> {
         value: _supports,
         onChanged: (v) => setState(() => _supports = v),
       ),
+      title('Calibrations avant l\'impression'),
+      Text(
+          _bedLevel || _vibration || _flowCali
+              ? 'L\'imprimante les fait avant de commencer : demarrage plus long.'
+              : 'Aucune : l\'impression demarre tout de suite.',
+          style: Theme.of(context).textTheme.bodySmall),
+      for (final (label, on, set) in [
+        ('Nivellement du plateau', _bedLevel, (bool v) => _bedLevel = v),
+        ('Vibrations', _vibration, (bool v) => _vibration = v),
+        ('Debit du filament', _flowCali, (bool v) => _flowCali = v),
+      ])
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: Text(label),
+          value: on,
+          onChanged: (v) {
+            setState(() => set(v));
+            _saveCalibrations();
+          },
+        ),
       if (_error != null)
         Padding(
           padding: const EdgeInsets.only(top: 14),

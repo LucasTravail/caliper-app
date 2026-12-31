@@ -142,6 +142,7 @@ List<String> fileUrls(String fileName) =>
 
 /// The MQTT message that starts the print of a `.gcode.3mf` that is on the printer's SD card, on the filament [tray]
 /// (a slot of the AMS, the external spool, or null when nothing was chosen).
+/// The calibrations before the print (bed levelling, vibrations, flow) are off unless asked: the start is much faster.
 ///
 /// The printer pauses instead of starting when this mapping is wrong, so it follows what the printer reports: the global
 /// number of the slot is `AMS number x 4 + slot`; the H2 series also wants the same thing as `{ams_id, slot_id}`.
@@ -151,7 +152,9 @@ String projectFileCommand({
   required BambuModel model,
   AmsTray? tray,
   String md5 = '',
-  bool bedLevelling = true,
+  bool bedLevelling = false,
+  bool vibration = false,
+  bool flowCali = false,
   String? url,
 }) {
   final external = tray == null || tray.external;
@@ -188,8 +191,8 @@ String projectFileCommand({
       'bed_type': 'auto',
       'bed_levelling': bedLevelling,
       'bed_leveling': bedLevelling, // the spelling of the newer firmwares
-      'flow_cali': false,
-      'vibration_cali': false,
+      'flow_cali': flowCali,
+      'vibration_cali': vibration,
       'layer_inspect': false,
       'use_ams': useAms,
       'ams_mapping': mapping,

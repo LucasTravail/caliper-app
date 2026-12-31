@@ -266,7 +266,10 @@ void main() {
     expect(cmd['task_id'], isNot('0'));
     expect(cmd['subtask_id'], cmd['task_id']);
     expect(cmd['project_id'], cmd['task_id']);
-    expect(cmd['bed_leveling'], true);
+    // no calibration unless asked: the start is faster
+    expect(cmd['bed_leveling'], false);
+    expect(cmd['vibration_cali'], false);
+    expect(cmd['flow_cali'], false);
 
     // the live view, then the pause
     expect(find.text('Prepare l\'impression'), findsOneWidget);

@@ -49,19 +49,25 @@ class PrintWatch {
       ? '$min min'
       : '${min ~/ 60} h ${(min % 60).toString().padLeft(2, '0')}';
 
-  /// The text of the notification while it prints: "45 %  -  reste 1 h 12  -  couche 30/120".
-  static String progressText(int? percent, int? remainingMin, int? layer,
-      int? totalLayers, String? state) {
+  /// The text of the notification while it prints: "▰▰▰▰▱▱▱▱▱▱  45 %  -  reste 1 h 12".
+  /// Only the time counts for the user (the layers say nothing); the gauge stands in for a progress bar, which the
+  /// notification of the foreground service cannot show.
+  static String progressText(int? percent, int? remainingMin, String? state) {
+    final p = percent?.clamp(0, 100);
     final parts = <String>[
       if (state == 'PAUSE') 'En pause',
       if (state == 'PREPARE') 'Preparation',
-      if (percent != null) '$percent %',
+      if (p != null) '${gauge(p)}  $p %',
       if (remainingMin != null && remainingMin > 0)
         'reste ${duration(remainingMin)}',
-      if (layer != null && totalLayers != null && totalLayers > 0)
-        'couche $layer/$totalLayers',
     ];
     return parts.isEmpty ? 'Impression en cours' : parts.join('  -  ');
+  }
+
+  /// Ten marks, one filled for each 10 %.
+  static String gauge(int percent) {
+    final full = (percent / 10).floor().clamp(0, 10);
+    return '\u25B0' * full + '\u25B1' * (10 - full);
   }
 
   void _check() {
@@ -70,8 +76,7 @@ class PrintWatch {
     if (state != null && _active.contains(state) && printer.connected) {
       final job = (s.job ?? '').trim();
       if (job.isNotEmpty) _job = job;
-      final text = progressText(
-          s.percent, s.remainingMin, s.layer, s.totalLayers, state);
+      final text = progressText(s.percent, s.remainingMin, state);
       _running = true;
       final title = _job.isEmpty ? 'Impression' : 'Impression : $_job';
       final key = '$title|$text';
