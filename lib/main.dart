@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'ai/ai_versions.dart' show DevMode;
 import 'ble/caliper_client.dart';
+import 'models/jetons.dart' show Jetons;
 import 'printer/print_watch.dart';
 import 'printer/printer_client.dart';
 import 'ui/home_page.dart';
@@ -17,6 +18,7 @@ void main() {
   }
   WidgetsFlutterBinding.ensureInitialized();
   DevMode.load(); // the developer tools show up as soon as it is read
+  Jetons.instance.load();
   runApp(const CaliperApp());
 }
 

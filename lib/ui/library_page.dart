@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../ble/caliper_client.dart';
 import '../printer/printer_client.dart';
 import '../models/box_project.dart';
+import '../models/jetons.dart' show jetonsText;
 import '../models/gear_library.dart';
 import '../models/plate_library.dart';
 import '../models/cad_files.dart';
@@ -325,8 +326,17 @@ class _LibraryPageState extends State<LibraryPage> {
             : s == null
                 ? 'Modelisation 3D'
                 : 'Boite  -  interieur ${n('width')} x ${n('depth')} x ${n('height')} mm'),
-        Text(
-            '${_date(b.updatedAt)}${b.spent > 0 ? '  -  IA : ${usd(b.spent)}' : ''}',
+        Text.rich(
+            TextSpan(children: [
+              TextSpan(
+                  text:
+                      '${_date(b.updatedAt)}${b.spent > 0 ? '  -  IA : ${jetonsText(b.jetons)}' : ''}'),
+              // the price, faintly, for the developer
+              if (b.spent > 0)
+                TextSpan(
+                    text: '  ${usd(b.spent)}',
+                    style: const TextStyle(fontSize: 10, color: Colors.white30)),
+            ]),
             style: text.bodySmall),
       ],
     );

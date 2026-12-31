@@ -145,10 +145,10 @@ void main() {
 
     await tester.tap(find.text('VIP').last);
     await tester.pumpAndSettle();
-    expect(find.text('Caliper Premium'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Votre consommation d\'IA'), 300,
+    expect(find.text('Mon abonnement'), findsOneWidget);
+    expect(find.text('Vos jetons'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Atelier'), 300,
         scrollable: find.byType(Scrollable).first);
-    expect(find.text('Votre consommation d\'IA'), findsOneWidget);
     expect(find.text('Atelier'), findsOneWidget);
     expect(find.textContaining('Version de demonstration'), findsNothing);
     {
@@ -157,7 +157,7 @@ void main() {
     }
   });
 
-  testWidgets('the premium page shows the money spent on the AI',
+  testWidgets('the subscription page still shows, faintly, what the photo analyses cost',
       (tester) async {
     tester.view.physicalSize = const Size(1080, 3400);
     tester.view.devicePixelRatio = 2.75;
@@ -171,9 +171,9 @@ void main() {
     await tester.pumpWidget(
         MaterialApp(theme: ThemeData.dark(), home: const PremiumPage()));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.textContaining('3 analyses'), 300,
+    await tester.scrollUntilVisible(find.textContaining('Analyses photo'), 300,
         scrollable: find.byType(Scrollable).first);
-    expect(find.textContaining('3 analyses'), findsOneWidget);
+    expect(find.textContaining('Analyses photo avec votre cle : 3'), findsOneWidget);
     expect(find.textContaining('0,4500'), findsWidgets);
     {
       final ex = tester.takeException();

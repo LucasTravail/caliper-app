@@ -4,6 +4,7 @@ import 'dart:ui' show Offset;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ai/ai_versions.dart' show aiFirstVersion, aiVersionsSince, versionsLabel;
+import 'jetons.dart' show jetonsFor;
 
 /// One thing seen on the flat view of a circuit board: a mounting hole, a connector, a component.
 class BoardPart {
@@ -186,6 +187,15 @@ class BoxProject {
 
   /// The name of the project this one was made again from.
   String? redoOf;
+
+  /// What the AI cost on this project, in jetons: the sum of its answers (as each one was counted).
+  int get jetons {
+    var n = 0;
+    for (final l in log) {
+      if (l['u'] != true) n += jetonsFor((l['c'] as num?)?.toDouble() ?? 0);
+    }
+    return n == 0 ? jetonsFor(spent) : n;
+  }
 
   /// What to show: "Vernier 0.2", "Vernier 0.1 puis 0.2"; for an AI project from before the versions were noted, the first
   /// version; empty when it is not an AI project.

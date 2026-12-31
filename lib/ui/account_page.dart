@@ -46,8 +46,8 @@ class AccountPage extends StatelessWidget {
           Card(
             child: ListTile(
               leading: Icon(Icons.auto_awesome, color: c.primary),
-              title: const Text('Cle et depenses IA'),
-              subtitle: const Text('VIP : combien l\'IA a coute'),
+              title: const Text('Abonnement et jetons'),
+              subtitle: const Text('Votre formule, vos jetons, les recharges'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(builder: (_) => const PremiumPage())),

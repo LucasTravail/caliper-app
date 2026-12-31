@@ -24,6 +24,8 @@ import 'print_page.dart';
 import 'dictation.dart';
 import 'figure_diagram.dart';
 import 'guided_measure.dart';
+import 'jetons_ui.dart';
+import '../models/jetons.dart';
 import 'other_answer.dart';
 import 'choice_answer.dart';
 import 'gear_details.dart' show safeFileName, shareBytes;
@@ -1242,6 +1244,13 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
       cfg = await CadServerStore.read();
       if (cfg == null) return;
     }
+    // no jetons left: a recharge is offered, nothing is sent without one
+    await Jetons.instance.load();
+    if (!mounted) return;
+    if (!Jetons.instance.canSpend) {
+      await showRechargeSheet(context, limit: true);
+      if (!mounted || !Jetons.instance.canSpend) return;
+    }
     if (_dictation.listening) await _dictation.stop();
     if (!mounted) return;
     FocusScope.of(context).unfocus();
@@ -1346,6 +1355,10 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
         if (_nameAuto && r.title != null) _name.text = r.title!;
       });
       finished = true;
+      await Jetons.instance.spend(jetonsFor(r.costUsd));
+      if (mounted && !Jetons.instance.canSpend) {
+        unawaited(showRechargeSheet(context, limit: true));
+      }
       // the photos are kept with the project (to see later what was sent)
       if (photos.isNotEmpty) unawaited(CadFiles.addPhotos(_id, photos));
       if (r.hasPart) {
@@ -1657,6 +1670,15 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
         mounted) {
       Navigator.of(context).pop(true);
     }
+  }
+
+  /// The jetons of the answers of this project.
+  int get _projectJetons {
+    var n = 0;
+    for (final b in _log) {
+      if (!b.user) n += jetonsFor(b.cost);
+    }
+    return n;
   }
 
   /// Developer mode: a new project with the first request of this one (its text and photos), answered by the version of
@@ -1985,11 +2007,22 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
                     if (b.cost > 0 || b.ai != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                            [
-                              if (b.ai != null) b.ai!,
-                              if (b.cost > 0) usd(b.cost)
-                            ].join('  -  '),
+                        child: Text.rich(
+                            TextSpan(children: [
+                              TextSpan(
+                                  text: [
+                                if (b.ai != null) b.ai!,
+                                if (b.cost > 0) jetonsText(jetonsFor(b.cost))
+                              ].join('  -  ')),
+                              // the price, faintly, for the developer
+                              if (b.cost > 0)
+                                TextSpan(
+                                    text: '  ${usd(b.cost)}',
+                                    style: TextStyle(
+                                        fontSize: 9,
+                                        color: scheme.onSurfaceVariant
+                                            .withValues(alpha: 0.45))),
+                            ]),
                             style: TextStyle(
                                 fontSize: 11, color: scheme.onSurfaceVariant)),
                       ),
@@ -2000,9 +2033,28 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
         if (_spent > 0 && !_busy)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text('Cout de l\'IA : ${usd(_spent)}',
+            child: Text.rich(
+                TextSpan(children: [
+                  TextSpan(text: 'Ce projet : ${jetonsText(_projectJetons)}'),
+                  TextSpan(
+                      text: '  ${usd(_spent)}',
+                      style: TextStyle(
+                          fontSize: 9,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSurfaceVariant
+                              .withValues(alpha: 0.45))),
+                ]),
                 style: Theme.of(context).textTheme.bodySmall,
                 textAlign: TextAlign.center),
+          ),
+        if (!_busy)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+            child: JetonGauge(
+                compact: true,
+                onRecharge: () => showRechargeSheet(context,
+                    limit: !Jetons.instance.canSpend)),
           ),
         if (_busy)
           const Padding(

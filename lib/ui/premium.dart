@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../ai/ai_versions.dart' show DevMode;
+import '../models/jetons.dart';
 import 'ai_model_picker.dart' show usd;
+import 'jetons_ui.dart';
 
 /// The gold of the premium parts of the app.
 const Color kGold = Color(0xFFE8BC4B);
@@ -184,43 +187,8 @@ class PremiumButton extends StatelessWidget {
   }
 }
 
-/// One offer of the premium page.
-class _Plan {
-  const _Plan(this.name, this.price, this.per, this.pitch, this.perks,
-      {this.best = false});
-  final String name, price, per, pitch;
-  final List<String> perks;
-  final bool best;
-}
-
-const _plans = [
-  _Plan('Decouverte', '0 EUR', 'pour toujours',
-      'Mesurer et retrouver une piece.', [
-    'Mesure en direct',
-    'Roulements, ressorts, joints, courroies',
-    'Pignons et plaques : apercu'
-  ]),
-  _Plan('Atelier', '5 EUR', 'par mois', 'Tout dessiner et exporter.', [
-    'Pignons et plaques par photo',
-    'DXF aux vraies dimensions, export STL',
-    '30 analyses IA par mois',
-    'Bibliotheque illimitee',
-  ]),
-  _Plan(
-      'Pro',
-      '9 EUR',
-      'par mois',
-      'Concevoir sans limite.',
-      [
-        'Tout Atelier',
-        'CAO par IA : fichiers STEP et STL',
-        'Analyses IA illimitees',
-        'Les nouveautes en avant-premiere',
-      ],
-      best: true),
-];
-
-/// The premium page: three offers, then what the AI has cost on this phone.
+/// The subscription page: the jetons left (a gauge), the plans to choose, the recharges; in developer mode, the tools
+/// to put the counter anywhere (near the limit) to see what the user is offered. Nothing is paid for now.
 class PremiumPage extends StatefulWidget {
   const PremiumPage({super.key});
 
@@ -231,36 +199,46 @@ class PremiumPage extends StatefulWidget {
 class _PremiumPageState extends State<PremiumPage> {
   late Future<({int count, double usd, int tokensIn, int tokensOut})> _usage =
       AiUsage.load();
+  final _j = Jetons.instance;
 
-  Future<void> _reset() async {
+  @override
+  void initState() {
+    super.initState();
+    _j.load();
+  }
+
+  Future<void> _choose(Plan p) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Remettre le compteur a zero ?'),
-        content: const Text(
-            'Le total des depenses d\'IA affiche ici repart de 0. Cela ne change rien a votre facture reelle.'),
+        title: Text('Choisir ${p.name} ?'),
+        content: Text(
+            '${p.free ? 'Gratuit' : '${eur(p.priceEur)} par mois'}, ${p.monthly} jetons par mois.\n\n'
+            'Essai : aucun paiement. Votre mois repart d\'aujourd\'hui avec ${p.monthly} jetons ; vos recharges restent.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Annuler')),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Remettre a zero')),
+              child: const Text('Valider')),
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok == true) await _j.choose(p);
+  }
+
+  Future<void> _resetUsage() async {
     await AiUsage.reset();
     if (mounted) setState(() => _usage = AiUsage.load());
   }
 
-  Widget _plan(BuildContext context, _Plan p) {
+  Widget _plan(BuildContext context, Plan p) {
     final text = Theme.of(context).textTheme;
+    final mine = _j.plan.id == p.id;
     final border = p.best
         ? kGold
-        : (p.price.startsWith('0')
-            ? Colors.white24
-            : Colors.lightBlueAccent.withValues(alpha: 0.7));
+        : (mine ? Colors.lightBlueAccent : Colors.white24);
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
@@ -272,7 +250,7 @@ class _PremiumPageState extends State<PremiumPage> {
                 colors: [Color(0xFF34290F), Color(0xFF16181A)])
             : null,
         color: p.best ? null : const Color(0xFF1A1D1F),
-        border: Border.all(color: border, width: p.best ? 1.6 : 1),
+        border: Border.all(color: border, width: p.best || mine ? 1.6 : 1),
         boxShadow: p.best
             ? [BoxShadow(color: kGold.withValues(alpha: 0.18), blurRadius: 22)]
             : null,
@@ -289,35 +267,37 @@ class _PremiumPageState extends State<PremiumPage> {
                         fontWeight: FontWeight.w800,
                         color: p.best ? kGold : null))),
             const Spacer(),
-            if (p.best) const PremiumBadge(label: 'LE MEILLEUR'),
+            if (mine)
+              const PremiumBadge(label: 'VOTRE FORMULE')
+            else if (p.best)
+              const PremiumBadge(label: 'LE MEILLEUR'),
           ]),
           const SizedBox(height: 2),
-          Text(p.pitch,
-              style: text.bodyMedium?.copyWith(color: Colors.white70)),
+          Text(p.pitch, style: text.bodyMedium?.copyWith(color: Colors.white70)),
           const SizedBox(height: 10),
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(p.price,
-                style:
-                    text.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
-            const SizedBox(width: 6),
             Flexible(
-                child: Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Text(p.per, style: text.bodySmall))),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(p.free ? 'Gratuit' : eur(p.priceEur),
+                    style: text.headlineMedium
+                        ?.copyWith(fontWeight: FontWeight.w800)),
+              ),
+            ),
+            const SizedBox(width: 6),
+            if (!p.free)
+              Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text('par mois', style: text.bodySmall)),
           ]),
           const SizedBox(height: 10),
           for (final f in p.perks)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 3),
-              child:
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Icon(Icons.check_circle,
-                    size: 18,
-                    color: p.best
-                        ? kGold
-                        : (p.price.startsWith('0')
-                            ? Colors.white54
-                            : Colors.lightBlueAccent)),
+                    size: 18, color: p.best ? kGold : Colors.lightBlueAccent),
                 const SizedBox(width: 8),
                 Expanded(child: Text(f)),
               ]),
@@ -325,16 +305,15 @@ class _PremiumPageState extends State<PremiumPage> {
           const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
-            child: p.price.startsWith('0')
-                ? OutlinedButton(
-                    onPressed: null, child: const Text('Votre forfait actuel'))
+            child: mine
+                ? const OutlinedButton(onPressed: null, child: Text('Votre formule actuelle'))
                 : p.best
                     ? GoldButton(
                         icon: Icons.star_rounded,
                         label: 'Choisir ${p.name}',
-                        onPressed: () => _soon(context))
+                        onPressed: () => _choose(p))
                     : FilledButton.tonal(
-                        onPressed: () => _soon(context),
+                        onPressed: () => _choose(p),
                         child: Text('Choisir ${p.name}')),
           ),
         ],
@@ -342,78 +321,97 @@ class _PremiumPageState extends State<PremiumPage> {
     );
   }
 
-  void _soon(BuildContext context) =>
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Les abonnements arrivent bientot.')));
+  /// Developer mode: put the counter where it must be tested.
+  Widget _devTools(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final m = _j.plan.monthly;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.science_outlined, size: 18),
+            const SizedBox(width: 6),
+            Text('Test (mode developpeur)', style: text.titleSmall),
+          ]),
+          const SizedBox(height: 8),
+          Text('Jetons du mois utilises : ${_j.used} / $m'),
+          Slider(
+            value: _j.used.clamp(0, m).toDouble(),
+            max: m.toDouble(),
+            divisions: m > 0 ? m : null,
+            label: '${_j.used}',
+            onChanged: (v) => _j.setForTest(used: v.round()),
+          ),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            OutlinedButton(
+                onPressed: () => _j.setForTest(used: m, extra: 0),
+                child: const Text('A la limite')),
+            OutlinedButton(
+                onPressed: () => _j.setForTest(used: m - (m / 10).floor(), extra: 0),
+                child: const Text('Presque a la limite')),
+            OutlinedButton(
+                onPressed: () => _j.setForTest(extra: 0),
+                child: const Text('Sans recharge')),
+            OutlinedButton(
+                onPressed: _j.newMonthForTest,
+                child: const Text('Nouveau mois')),
+          ]),
+        ]),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Caliper Premium')),
+      appBar: AppBar(title: const Text('Mon abonnement')),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 18),
-              child: Column(children: [
-                Container(
-                  width: 64,
-                  height: 64,
-                  decoration: const BoxDecoration(
-                      gradient: kGoldGradient, shape: BoxShape.circle),
-                  child: const Icon(Icons.workspace_premium,
-                      size: 36, color: Color(0xFF3B2A00)),
-                ),
-                const SizedBox(height: 14),
-                Text('Du pied a coulisse a la piece finie',
-                    textAlign: TextAlign.center,
-                    style: text.headlineSmall
-                        ?.copyWith(color: kGold, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 8),
-                const Text(
-                  'Photographiez, mesurez, imprimez. L\'IA fait le reste.',
-                  textAlign: TextAlign.center,
-                ),
-              ]),
-            ),
-            for (final p in _plans) _plan(context, p),
-            const SizedBox(height: 6),
-            Text('Votre consommation d\'IA', style: text.titleMedium),
-            const SizedBox(height: 8),
-            FutureBuilder(
-              future: _usage,
-              builder: (context, snap) {
-                final u = snap.data;
-                if (u == null) return const SizedBox.shrink();
-                return Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(usd(u.usd),
-                            style: text.headlineMedium?.copyWith(
-                                color: kGold, fontWeight: FontWeight.bold)),
-                        Text('${u.count} analyse${u.count > 1 ? 's' : ''}'
-                            '${u.count > 0 ? '  -  en moyenne ${usd(u.usd / u.count)} chacune' : ''}'),
-                        const SizedBox(height: 4),
-                        Text(
-                            '${u.tokensIn} tokens envoyes (photos comprises), ${u.tokensOut} recus.',
-                            style: text.bodySmall),
-                        Align(
-                            alignment: Alignment.centerRight,
-                            child: TextButton(
-                                onPressed: u.count == 0 ? null : _reset,
-                                child: const Text('Remettre a zero'))),
-                      ],
+        child: ListenableBuilder(
+          listenable: Listenable.merge([_j, DevMode.on]),
+          builder: (context, _) => ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text('Vos jetons', style: text.titleMedium),
+              const SizedBox(height: 8),
+              PremiumCard(
+                child: JetonGauge(onRecharge: () => showRechargeSheet(context)),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                  'Chaque reponse de l\'IA coute des jetons, selon le travail fait : une piece simple en prend 10 a 40, '
+                  'une piece retravaillee longtemps jusqu\'a 200. Le nombre est affiche sous chaque reponse et sur chaque projet.',
+                  style: text.bodySmall),
+              if (DevMode.on.value) ...[
+                const SizedBox(height: 12),
+                _devTools(context),
+              ],
+              const SizedBox(height: 20),
+              Text('Formules', style: text.titleMedium),
+              const SizedBox(height: 8),
+              for (final p in plans) _plan(context, p),
+              FutureBuilder(
+                future: _usage,
+                builder: (context, snap) {
+                  final u = snap.data;
+                  if (u == null || u.count == 0) return const SizedBox.shrink();
+                  // for the developer: what the photo analyses (with the personal key) have really cost
+                  return Row(children: [
+                    Expanded(
+                      child: Text(
+                          'Analyses photo avec votre cle : ${u.count}, ${usd(u.usd)}',
+                          style: text.bodySmall?.copyWith(color: Colors.white38)),
                     ),
-                  ),
-                );
-              },
-            ),
-          ],
+                    TextButton(
+                        onPressed: _resetUsage,
+                        child: Text('Remettre a zero',
+                            style: text.bodySmall?.copyWith(color: Colors.white38))),
+                  ]);
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
