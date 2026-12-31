@@ -16,7 +16,15 @@ class GuidedItem {
       required this.diagram,
       this.input,
       this.fill = false,
-      this.initial});
+      this.initial,
+      this.other,
+      this.otherShown});
+
+  /// "Autre reponse": I do not know, I did not understand, my own words. True when one was given (the flow goes on).
+  final Future<bool> Function(BuildContext context)? other;
+
+  /// The other answer given, to show it (null: none).
+  final String? Function()? otherShown;
 
   /// A value already known, filled in before the measure.
   final double? initial;
@@ -205,6 +213,30 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
     _goTo(_i + 1);
   }
 
+  /// The button under each step for an answer other than the expected one, and the one already given.
+  Widget _otherButton(BuildContext context) {
+    final item = widget.items[_i];
+    final ask = item.other;
+    if (ask == null) return const SizedBox.shrink();
+    final shown = item.otherShown?.call();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (shown != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text('Reponse : $shown',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall),
+        ),
+      TextButton.icon(
+        onPressed: () async {
+          if (await ask(context) && mounted) _next();
+        },
+        icon: const Icon(Icons.help_outline),
+        label: const Text('Pas compris, je ne sais pas, autre reponse...'),
+      ),
+    ]);
+  }
+
   void _previous() {
     if (_i <= 0) return;
     _goTo(_i - 1);
@@ -344,6 +376,7 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
               onPressed: _next,
               child: Text(_i == _n - 1 ? 'Terminer' : 'Suivant'),
             ),
+            _otherButton(context),
             if (_i > 0)
               TextButton(onPressed: _previous, child: const Text('Precedent')),
           ],
@@ -361,6 +394,7 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
           onPressed: _next,
           child: Text(_i == _n - 1 ? 'Terminer' : 'Suivant'),
         ),
+        _otherButton(context),
         if (_i > 0)
           TextButton(onPressed: _previous, child: const Text('Precedent')),
       ],
@@ -479,6 +513,7 @@ class _GuidedMeasureFlowState extends State<GuidedMeasureFlow> {
                       },
                       child: Text(_i == _n - 1 ? 'Terminer' : 'Suivant'),
                     ),
+                    _otherButton(context),
                     if (_i > 0)
                       TextButton(
                           onPressed: _previous, child: const Text('Precedent')),

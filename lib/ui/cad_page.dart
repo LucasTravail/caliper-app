@@ -24,6 +24,7 @@ import 'print_page.dart';
 import 'dictation.dart';
 import 'figure_diagram.dart';
 import 'guided_measure.dart';
+import 'other_answer.dart';
 import 'choice_answer.dart';
 import 'gear_details.dart' show safeFileName, shareBytes;
 import 'gear_widgets.dart' show GearViewer, ViewLink, renderMeshPng;
@@ -33,7 +34,12 @@ import 'library_page.dart' show deleteProjectAsk;
 import 'ai_model_picker.dart' show usd;
 
 class _Bubble {
-  _Bubble(this.user, this.text, [this.photos = 0, this.cost = 0, this.ai]);
+  _Bubble(this.user, this.text,
+      [this.photos = 0, this.cost = 0, this.ai, this.details = '']);
+
+  /// The full explanation of an answer, behind a "Details" button (the bubble shows the short summary).
+  final String details;
+  bool open = false;
   final bool user;
   final String text;
   final int photos;
@@ -216,7 +222,8 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
           (l['t'] ?? '').toString(),
           (l['p'] as num?)?.toInt() ?? 0,
           (l['c'] as num?)?.toDouble() ?? 0,
-          l['v'] as String?));
+          l['v'] as String?,
+          (l['d'] ?? '').toString()));
     }
     _spent = p.spent;
     final f = await CadFiles.read(p.id);
@@ -261,7 +268,8 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
             't': b.text,
             'p': b.photos,
             if (b.cost > 0) 'c': b.cost,
-            if (b.ai != null) 'v': b.ai
+            if (b.ai != null) 'v': b.ai,
+            if (b.details.isNotEmpty) 'd': b.details
           }
       ],
       model: 'cad',
@@ -1291,8 +1299,9 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
         ..add({'role': 'user', 'content': userText})
         ..add({
           'role': 'assistant',
-          'content':
-              (r.message.isEmpty ? '(piece mise a jour)' : r.message) + asked
+          'content': (r.message.isEmpty ? '(piece mise a jour)' : r.message) +
+              (r.details.isEmpty ? '' : '\nDETAILS\n${r.details}') +
+              asked
         });
       setState(() {
         if (r.hasPart) {
@@ -1314,6 +1323,7 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
         }
         _answers.clear();
         _choices.clear();
+        _special.clear();
         // a value already known for a question (the test bench keeps the measures): filled in, to be checked
         for (final q in r.questions) {
           if (q.previous == null) continue;
@@ -1331,7 +1341,8 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
             r.message.isEmpty ? '(piece mise a jour)' : r.message,
             0,
             r.costUsd,
-            ai));
+            ai,
+            r.details));
         if (_nameAuto && r.title != null) _name.text = r.title!;
       });
       finished = true;
@@ -1429,9 +1440,26 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
   TextEditingController _answer(String id) =>
       _answers.putIfAbsent(id, TextEditingController.new);
 
-  bool get _hasAnswer => _questions.any((q) => q.kind == 'choice'
-      ? _choices.containsKey(q.id)
-      : _answer(q.id).text.trim().isNotEmpty);
+  /// Answers other than the expected one (I do not know, I did not understand, my own words), by question.
+  final _special = <String, ({String text, String shown})>{};
+
+  bool get _hasAnswer => _questions.any((q) =>
+      _special.containsKey(q.id) ||
+      (q.kind == 'choice'
+          ? _choices.containsKey(q.id)
+          : _answer(q.id).text.trim().isNotEmpty));
+
+  /// "Pas compris, je ne sais pas, autre reponse..." for question [q]: true when one was given.
+  Future<bool> _other(BuildContext context, CadQuestion q) async {
+    final r = await askOtherAnswer(context, q.text);
+    if (r == null || !mounted) return false;
+    setState(() {
+      _special[q.id] = (text: r.text, shown: r.shown);
+      _choices.remove(q.id);
+      _answer(q.id).clear();
+    });
+    return true;
+  }
 
   /// The picture of a measure: on the model of the real object when there is one, otherwise the generic drawing.
   Widget _diagram(CadQuestion q, String letter) => _ref != null && q.dim != null
@@ -1496,6 +1524,8 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
                       _diagram(qs[i], String.fromCharCode(65 + i)),
                   input: qs[i].isMeasure ? null : (ctx) => _answerInput(qs[i]),
                   fill: qs[i].kind == 'choice' && qs[i].illus.isNotEmpty,
+                  other: (ctx) => _other(ctx, qs[i]),
+                  otherShown: () => _special[qs[i].id]?.shown,
                 ),
             ],
             onDone: (v) => Navigator.of(c).pop(v),
@@ -1506,7 +1536,7 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
     if (values == null || !mounted) return;
     for (var i = 0; i < qs.length; i++) {
       final v = values[i];
-      if (qs[i].isMeasure && v != null)
+      if (qs[i].isMeasure && v != null && !_special.containsKey(qs[i].id))
         _answer(qs[i].id).text = v.toStringAsFixed(2);
     }
     await _sendAnswers();
@@ -1516,6 +1546,11 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
     final lines = <String>[];
     for (var i = 0; i < _questions.length; i++) {
       final q = _questions[i];
+      final special = _special[q.id];
+      if (special != null) {
+        lines.add('${String.fromCharCode(65 + i)}. ${q.text} : ${special.text}');
+        continue;
+      }
       final v = q.kind == 'choice'
           ? (_choices[q.id] ?? '')
           : _answer(q.id).text.trim();
@@ -1564,7 +1599,13 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
             Text('${String.fromCharCode(65 + i)}. ${_questions[i].text}',
                 style: const TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 6),
-            if (_questions[i].kind == 'choice')
+            if (_special[_questions[i].id] case final sp?)
+              InputChip(
+                label: Text(sp.shown),
+                onDeleted: () =>
+                    setState(() => _special.remove(_questions[i].id)),
+              )
+            else if (_questions[i].kind == 'choice')
               ChoiceList(
                 options: _questions[i].options,
                 selected: _choices[_questions[i].id],
@@ -1586,7 +1627,15 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
                       _questions[i].unit.isEmpty ? null : _questions[i].unit,
                 ),
               ),
-            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _busy ? null : () => _other(context, _questions[i]),
+                icon: const Icon(Icons.help_outline, size: 18),
+                label: const Text('Pas compris, je ne sais pas, autre reponse...'),
+              ),
+            ),
+            const SizedBox(height: 6),
           ],
           Wrap(spacing: 8, runSpacing: 8, children: [
             FilledButton.icon(
@@ -1914,6 +1963,25 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
                         ]),
                       ),
                     if (b.text != '(photos)') Text(b.text),
+                    if (b.details.isNotEmpty) ...[
+                      if (b.open)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(b.details,
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  color: scheme.onSurfaceVariant)),
+                        ),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero),
+                        onPressed: () => setState(() => b.open = !b.open),
+                        icon: Icon(b.open ? Icons.expand_less : Icons.expand_more,
+                            size: 18),
+                        label: Text(b.open ? 'Masquer les details' : 'Details'),
+                      ),
+                    ],
                     if (b.cost > 0 || b.ai != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),

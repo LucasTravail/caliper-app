@@ -139,7 +139,11 @@ class CadResult {
     this.refCode,
     this.aiVersion,
     this.aiName,
+    this.details = '',
   });
+
+  /// The full explanation, shown on demand under the short [message] (from Vernier 0.3; empty before).
+  final String details;
 
   /// The version of the AI that answered: "0.2", and its name "Vernier 0.2" (null from an older server).
   final String? aiVersion, aiName;
@@ -214,6 +218,7 @@ class CadResult {
       refCode: j['ref_code'] as String?,
       aiVersion: j['ai_version'] as String?,
       aiName: j['ai_name'] as String?,
+      details: (j['details'] ?? '').toString(),
       colors: colorRuns(j['parts']),
       referenceColors: colorRuns(j['ref_parts']),
       tokensIn: ((j['tokens_in'] ?? 0) as num).toInt(),

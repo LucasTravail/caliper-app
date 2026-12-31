@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:caliper_app/ai/ai_versions.dart';
 import 'package:caliper_app/ai/cad_client.dart';
 import 'package:caliper_app/models/box_project.dart';
+import 'package:caliper_app/ui/other_answer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -54,5 +55,19 @@ void main() {
 
     await CadClient.design(url: 'https://x', token: 't', messages: [{'role': 'user', 'content': 'un boitier'}], client: c);
     expect(sent!.containsKey('ai_version'), isFalse, reason: 'none asked: the server uses the one in service');
+  });
+
+  test('the answer has a short summary and its details apart (Vernier 0.3)', () {
+    final r = CadResult.fromJson({'message': '- Courroie : HTD 3M', 'details': 'Tout le detail'});
+    expect(r.message, '- Courroie : HTD 3M');
+    expect(r.details, 'Tout le detail');
+    expect(CadResult.fromJson({'message': 'x'}).details, '', reason: 'an older version sends none');
+  });
+
+  test('the other answers say plainly what the user means', () {
+    expect(otherAnswerText(OtherKind.unknown), 'Je ne sais pas');
+    expect(otherAnswerText(OtherKind.unclear), startsWith('JE N\'AI PAS COMPRIS'));
+    expect(otherAnswerText(OtherKind.free, '  pas d\'epaulement '), '(reponse libre) pas d\'epaulement');
+    expect(otherAnswerShort(OtherKind.free, ' 20 mm environ '), '20 mm environ');
   });
 }
