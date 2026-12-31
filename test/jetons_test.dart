@@ -67,4 +67,18 @@ void main() {
     expect(j.plan.name, 'Pro');
     expect(j.left, 800);
   });
+
+  test('recharges are dear without a plan, cheaper with one', () {
+    final hundred = recharges.first;
+    expect(rechargePrice(hundred, planById('decouverte')), 4.99);
+    expect(rechargePrice(hundred, planById('maker')), 4.49);
+    expect(rechargePrice(hundred, planById('pro')), 3.99);
+    // per jeton, any recharge without a plan costs more than the plans themselves
+    for (final r in recharges) {
+      for (final p in plans.where((p) => !p.free)) {
+        expect(r.priceEur / r.jetons, greaterThan(p.priceEur / p.monthly));
+      }
+    }
+    expect(plans.map((p) => p.id), ['decouverte', 'maker', 'pro']);
+  });
 }

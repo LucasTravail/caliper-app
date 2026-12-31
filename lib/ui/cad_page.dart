@@ -2048,14 +2048,6 @@ class _CadPageState extends State<CadPage> with WidgetsBindingObserver {
                 style: Theme.of(context).textTheme.bodySmall,
                 textAlign: TextAlign.center),
           ),
-        if (!_busy)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
-            child: JetonGauge(
-                compact: true,
-                onRecharge: () => showRechargeSheet(context,
-                    limit: !Jetons.instance.canSpend)),
-          ),
         if (_busy)
           const Padding(
             padding: EdgeInsets.all(12),

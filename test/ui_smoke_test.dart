@@ -147,9 +147,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Mon abonnement'), findsOneWidget);
     expect(find.text('Vos jetons'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Atelier'), 300,
+    await tester.scrollUntilVisible(find.text('Pro'), 300,
         scrollable: find.byType(Scrollable).first);
-    expect(find.text('Atelier'), findsOneWidget);
+    expect(find.text('Pro'), findsOneWidget);
     expect(find.textContaining('Version de demonstration'), findsNothing);
     {
       final ex = tester.takeException();

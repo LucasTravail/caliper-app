@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/jetons.dart';
-import 'premium.dart' show kGold, GoldButton;
+import 'premium.dart' show kGold, kGoldGradient;
 
 String _day(DateTime d) =>
     '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
@@ -83,14 +83,8 @@ class JetonGauge extends StatelessWidget {
                   style: text.bodyMedium?.copyWith(color: Colors.orangeAccent)),
             ),
           if (onRecharge != null) ...[
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: GoldButton(
-                  icon: Icons.add_circle_outline,
-                  label: 'Recharger des jetons',
-                  onPressed: onRecharge),
-            ),
+            const SizedBox(height: 14),
+            RechargeButton(onPressed: onRecharge!),
           ],
         ]);
       },
@@ -98,42 +92,102 @@ class JetonGauge extends StatelessWidget {
   }
 }
 
-/// The recharges offered: when the limit is reached ([limit]) or from the subscription page. Nothing is paid for now:
+/// The big button that opens the recharges: gold, with a glow, the lowest price on it.
+class RechargeButton extends StatelessWidget {
+  const RechargeButton({super.key, required this.onPressed});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final plan = Jetons.instance.plan;
+    final from = rechargePrice(recharges.first, plan);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: kGoldGradient,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [BoxShadow(color: kGold.withValues(alpha: 0.45), blurRadius: 18, spreadRadius: 1)],
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: const BoxDecoration(color: Color(0xFF3B2A00), shape: BoxShape.circle),
+                child: const Icon(Icons.bolt, color: kGold, size: 28),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Recharger des jetons',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Color(0xFF3B2A00))),
+                  Text(
+                      'Des ${eur(from)}${plan.rechargeOff > 0 ? '  -  ${plan.rechargeOff} % offerts par ${plan.name}' : ''}',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF5A4300))),
+                ]),
+              ),
+              const Icon(Icons.chevron_right, color: Color(0xFF3B2A00), size: 28),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The recharges offered: when the limit is reached ([limit]) or from the subscription page, with the discount of the
+/// plan (Maker -10 %, Pro -20 %): without a plan they are dear, so that the plan looks better. Nothing is paid for now:
 /// the recharge is validated as it is. True when one was taken.
 Future<bool> showRechargeSheet(BuildContext context, {bool limit = false}) async {
+  final plan = Jetons.instance.plan;
   final r = await showModalBottomSheet<Recharge>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (ctx) {
       final text = Theme.of(ctx).textTheme;
       return SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(limit ? 'Vous n\'avez plus de jetons' : 'Recharger des jetons',
-                  style: text.titleLarge),
+              Text(limit ? 'Vous n\'avez plus de jetons' : 'Recharger des jetons', style: text.titleLarge),
               const SizedBox(height: 4),
               Text(
                   limit
-                      ? 'Ajoutez-en pour continuer tout de suite, ou attendez le ${_day(Jetons.instance.renews)} : vos ${Jetons.instance.plan.monthly} jetons du mois reviennent.'
+                      ? 'Ajoutez-en pour continuer tout de suite, ou attendez le ${_day(Jetons.instance.renews)} : vos ${plan.monthly} jetons du mois reviennent.'
                       : 'Les jetons d\'une recharge restent jusqu\'a ce que vous les utilisiez.',
                   style: text.bodyMedium),
               const SizedBox(height: 12),
-              for (final x in recharges)
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.toll, color: kGold),
-                    title: Text(jetonsText(x.jetons)),
-                    subtitle: Text('environ ${(x.jetons / 30).round()} pieces simples'),
-                    trailing: FilledButton.tonal(
-                        onPressed: () => Navigator.pop(ctx, x),
-                        child: Text(eur(x.priceEur))),
-                  ),
+              for (final x in recharges) _rechargeRow(ctx, x, plan),
+              const SizedBox(height: 8),
+              // what a subscription saves on the recharges
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: kGold.withValues(alpha: 0.5)),
                 ),
-              const SizedBox(height: 4),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Moins cher avec un abonnement', style: text.titleSmall?.copyWith(color: kGold)),
+                  const SizedBox(height: 4),
+                  for (final p in plans.where((p) => p.rechargeOff > 0))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Text(
+                          '${p.name} (${eur(p.priceEur)} / mois, ${p.monthly} jetons) : -${p.rechargeOff} % sur les recharges${p.id == plan.id ? '  -  votre formule' : ''}',
+                          style: text.bodySmall),
+                    ),
+                ]),
+              ),
+              const SizedBox(height: 8),
               Text('Essai : aucun paiement, la recharge est ajoutee directement.',
                   textAlign: TextAlign.center, style: text.bodySmall),
             ],
@@ -145,8 +199,33 @@ Future<bool> showRechargeSheet(BuildContext context, {bool limit = false}) async
   if (r == null) return false;
   await Jetons.instance.recharge(r);
   if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${jetonsText(r.jetons)} ajoutes.')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${jetonsText(r.jetons)} ajoutes.')));
   }
   return true;
+}
+
+Widget _rechargeRow(BuildContext context, Recharge x, Plan plan) {
+  final text = Theme.of(context).textTheme;
+  final price = rechargePrice(x, plan);
+  return Card(
+    margin: const EdgeInsets.symmetric(vertical: 4),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => Navigator.pop(context, x),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(children: [
+          const Icon(Icons.toll, color: kGold),
+          const SizedBox(width: 12),
+          Expanded(child: Text(jetonsText(x.jetons), style: text.titleMedium)),
+          if (plan.rechargeOff > 0) ...[
+            Text(eur(x.priceEur),
+                style: text.bodySmall?.copyWith(decoration: TextDecoration.lineThrough, color: Colors.white54)),
+            const SizedBox(width: 8),
+          ],
+          FilledButton.tonal(onPressed: () => Navigator.pop(context, x), child: Text(eur(price))),
+        ]),
+      ),
+    ),
+  );
 }

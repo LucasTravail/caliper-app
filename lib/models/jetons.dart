@@ -18,7 +18,10 @@ String jetonsText(int n) => '$n jeton${n > 1 ? 's' : ''}';
 class Plan {
   const Plan(this.id, this.name, this.priceEur, this.monthly, this.pitch,
       this.perks,
-      {this.best = false});
+      {this.best = false, this.rechargeOff = 0});
+
+  /// Discount on the recharges, percent (a subscription makes them cheaper).
+  final int rechargeOff;
   final String id, name, pitch;
 
   /// Price per month, euros (0: free).
@@ -39,19 +42,17 @@ const plans = [
   ]),
   Plan('maker', 'Maker', 6.99, 250, 'Quelques pieces par mois.', [
     '250 jetons par mois : 6 a 10 pieces',
+    '-10 % sur les recharges',
     'Export STL et STEP',
     'Impression directe sur Bambu Lab',
-  ]),
+  ], rechargeOff: 10),
   Plan('pro', 'Pro', 19.99, 800, 'Concevoir sans compter.', [
     '800 jetons par mois : 20 a 30 pieces',
+    '-20 % sur les recharges',
     'Tout Maker',
     'Recherche internet des references',
-  ], best: true),
-  Plan('atelier', 'Atelier', 49, 2500, 'Pour un atelier qui produit.', [
-    '2500 jetons par mois : 60 pieces et plus',
-    'Tout Pro',
     'Les nouvelles versions de l\'IA en avant-premiere',
-  ]),
+  ], best: true, rechargeOff: 20),
 ];
 
 Plan planById(String? id) =>
@@ -64,7 +65,13 @@ class Recharge {
   final double priceEur;
 }
 
-const recharges = [Recharge(100, 2.99), Recharge(300, 7.99), Recharge(1000, 19.99)];
+/// Dearer per jeton than a subscription on purpose (100 jetons: 5 cents each, Maker: 2,8, Pro: 2,5): buying recharges
+/// without a plan must look worse than taking the plan, even for one month.
+const recharges = [Recharge(100, 4.99), Recharge(300, 12.99), Recharge(1000, 34.99)];
+
+/// The price of a recharge with the discount of [plan], to the cent.
+double rechargePrice(Recharge r, Plan plan) =>
+    (r.priceEur * (100 - plan.rechargeOff)).round() / 100;
 
 /// "6,99 €".
 String eur(double v) => '${v.toStringAsFixed(2).replaceAll('.', ',')} \u20AC';
