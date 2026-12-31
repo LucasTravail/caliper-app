@@ -38,7 +38,7 @@ class JetonGauge extends StatelessWidget {
         );
         if (compact) {
           return Row(children: [
-            EnergyCapsule(height: 18, fill: j.gauge, color: color, glow: false),
+            JetonIcon(size: 18, color: color),
             const SizedBox(width: 6),
             Expanded(child: bar),
             const SizedBox(width: 8),
@@ -51,7 +51,7 @@ class JetonGauge extends StatelessWidget {
         }
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            EnergyCapsule(height: 46, fill: j.gauge, color: color),
+            JetonIcon(size: 46, fill: j.gauge, color: color),
             const SizedBox(width: 12),
             Text('${j.monthlyLeft}',
                 style: text.headlineMedium
@@ -118,14 +118,7 @@ class RechargeButton extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             child: Row(children: [
-              Container(
-                width: 46,
-                height: 50,
-                decoration: BoxDecoration(
-                    color: const Color(0xFF3B2A00), borderRadius: BorderRadius.circular(14)),
-                alignment: Alignment.center,
-                child: const EnergyCapsule(height: 40),
-              ),
+              const JetonIcon(size: 46),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
