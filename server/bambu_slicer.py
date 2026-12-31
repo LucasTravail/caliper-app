@@ -71,7 +71,12 @@ def flat(kind: str, name: str) -> dict:
     """The preset with all its parents merged in (the command line wants a full preset)."""
     j = _index()[kind][name]
     base = flat(kind, j["inherits"]) if j.get("inherits") else {}
-    base.update({k: v for k, v in j.items() if k != "inherits"})
+    # the G-codes of the recent machines (start, end, filament change...) are in "template" presets named in "include":
+    # without them the printer gets a generic start that never loads the AMS slot chosen and always levels the bed
+    for inc in j.get("include") or []:
+        t = _index()[kind].get(inc) or {}
+        base.update({k: v for k, v in t.items() if k not in ("name", "type", "instantiation", "inherits", "from", "setting_id")})
+    base.update({k: v for k, v in j.items() if k not in ("inherits", "include")})
     return base
 
 
