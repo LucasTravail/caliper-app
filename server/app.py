@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 import bambu_slicer
 import cad_ai
+import ai_versions
 from caliper_hub import CaliperHub
 
 app = FastAPI(title="Caliper CAD", docs_url=None, redoc_url=None)
@@ -66,6 +67,7 @@ class CadRequest(BaseModel):
     code: str | None = Field(default=None, max_length=30000)
     ref_code: str | None = Field(default=None, max_length=30000)  # the model of the real object, sent until the part exists
     images: list[str] = Field(default_factory=list, max_length=4)  # base64 JPEG / PNG / WEBP, sent with the last message
+    ai_version: str | None = Field(default=None, max_length=10)  # "0.1": another version of the AI (developer mode); none: current
 
 
 KEEP_LAST = 20   # derniers messages gardes en plus du premier
@@ -86,7 +88,12 @@ def trim_history(msgs: list) -> list:
 
 @app.get("/health")
 def health():
-    return {"ok": True}
+    return {"ok": True, "ai": ai_versions.label(ai_versions.current())}
+
+
+@app.get("/ai/versions")
+def versions(tok: str = Depends(who)):
+    return ai_versions.listing()
 
 
 @app.post("/cad")
@@ -109,7 +116,9 @@ def cad(req: CadRequest, tok: str = Depends(who)):
             raise HTTPException(400, "Image illisible.")
         if any(len(i) > 4_000_000 for i in imgs):
             raise HTTPException(413, "Image trop lourde (4 Mo maximum).")
-        return cad_ai.design(client(), trim_history(req.messages), req.code, imgs, req.ref_code)
+        vid, engine = ai_versions.engine(req.ai_version)
+        out = engine.design(client(), trim_history(req.messages), req.code, imgs, req.ref_code)
+        return out | {"ai_version": vid, "ai_name": ai_versions.label(vid)}
     except ValueError as e:
         raise HTTPException(400, str(e))
     except RuntimeError as e:

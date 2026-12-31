@@ -1,0 +1,9 @@
+{
+  "name": "Vernier",
+  "current": "0.2",
+  "versions": [
+    {"id": "0.0", "dir": "0.0", "date": "2026-12-29", "note": "Premiere version : piece, modele de reference, questions illustrees"},
+    {"id": "0.1", "dir": "0.1", "date": "2026-12-31", "note": "Controle des collisions entre les pieces et la carte"},
+    {"id": "0.2", "dir": "", "date": "2026-12-31", "note": "Recherche internet, choix du couvercle et des ouvertures, sens des connecteurs"}
+  ]
+}

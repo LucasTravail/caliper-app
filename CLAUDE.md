@@ -70,6 +70,14 @@ Pour ne pas se fermer la porte :
 3. `flutter analyze ; flutter test ; flutter run`. Sans Caliper : bouton « Essayer sans Caliper (demo) ».
 4. Premier vrai test avec le materiel : le Caliper doit etre allume ; l'app le cherche par UUID de service et se connecte.
 
+## L'IA de CAO s'appelle « Vernier » et a des versions
+* Versions dans `server/ai_versions/versions.json` (mode d'emploi : `server/ai_versions/README.md`). La version en service est
+  `server/cad_ai.py` ; les anciennes sont figees dans `server/ai_versions/<id>/`. Les nouvelles se mettent au point dans `bench/versions/`.
+* Chaque reponse du serveur dit `ai_version` / `ai_name` ; l'app les note dans le projet (`aiVersions`) et sous chaque bulle,
+  et la bibliotheque affiche « Vernier 0.2 ». Les projets d'avant le 31/12/2026 11 h sont comptes « Vernier 0.0 ».
+* Mode developpeur (Mon compte) : bouton « Refaire avec une autre version de l'IA » dans un projet = nouveau projet avec la
+  meme premiere demande et les memes photos, qui demande toujours la version choisie (`aiPinned`).
+
 ## Deux PC (bureau et maison) : ne pas perdre la bibliotheque
 La bibliotheque (projets, engrenages, plaques, photos, fichiers 3D) est **sur le telephone**, dans les donnees de l'app.
 Android refuse de mettre a jour une app signee avec une autre cle, et la desinstaller efface la bibliotheque.

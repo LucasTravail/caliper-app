@@ -21,6 +21,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY *.py ./
 COPY static ./static
+COPY ai_versions ./ai_versions
 RUN mkdir -p /srv/projects && chown cad /srv/projects
 USER cad
 ENV HOME=/home/cad
