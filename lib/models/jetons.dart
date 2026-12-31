@@ -61,14 +61,22 @@ Plan planById(String? id) =>
 
 /// A recharge: jetons added once, kept until used (they do not expire at the end of the month).
 class Recharge {
-  const Recharge(this.jetons, this.priceEur);
+  const Recharge(this.jetons, this.priceEur, [this.tag]);
   final int jetons;
   final double priceEur;
+
+  /// A ribbon on the offer ("Populaire"), or null.
+  final String? tag;
 }
 
-/// Dearer per jeton than a subscription on purpose (100 jetons: 5 cents each, Maker: 2,8, Pro: 2,5): buying recharges
-/// without a plan must look worse than taking the plan, even for one month.
-const recharges = [Recharge(100, 4.99), Recharge(300, 12.99), Recharge(1000, 34.99)];
+/// Dearer per jeton than a subscription on purpose (100 jetons: 5 cents each, the biggest 3,5; Maker: 2,8, Pro: 2,5):
+/// buying recharges without a plan must look worse than taking the plan, even for one month.
+const recharges = [
+  Recharge(100, 4.99),
+  Recharge(300, 12.99),
+  Recharge(500, 19.99, 'Populaire'),
+  Recharge(1000, 34.99, 'Meilleur prix'),
+];
 
 /// The price of a recharge with the discount of [plan], to the cent.
 double rechargePrice(Recharge r, Plan plan) =>

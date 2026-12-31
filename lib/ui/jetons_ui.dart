@@ -171,7 +171,17 @@ Future<bool> showRechargeSheet(BuildContext context, {bool limit = false}) async
                       : 'Les jetons d\'une recharge restent jusqu\'a ce que vous les utilisiez.',
                   style: text.bodyMedium),
               const SizedBox(height: 12),
-              for (final x in recharges) _rechargeRow(ctx, x, plan),
+              GridView.count(
+                crossAxisCount: 2,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 0.78,
+                children: [
+                  for (var i = 0; i < recharges.length; i++) _offer(ctx, recharges[i], i, plan),
+                ],
+              ),
               const SizedBox(height: 8),
               // what a subscription saves on the recharges
               Container(
@@ -209,34 +219,62 @@ Future<bool> showRechargeSheet(BuildContext context, {bool limit = false}) async
   return true;
 }
 
-Widget _rechargeRow(BuildContext context, Recharge x, Plan plan) {
+/// One offer of the shop: its picture (bigger with the size), the jetons, the price (struck out and lowered with a plan).
+Widget _offer(BuildContext context, Recharge x, int level, Plan plan) {
   final text = Theme.of(context).textTheme;
   final price = rechargePrice(x, plan);
-  return Card(
-    margin: const EdgeInsets.symmetric(vertical: 4),
+  final best = x.tag != null;
+  return Material(
+    color: const Color(0xFF1E2326),
+    shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: best ? kGold : Colors.white12, width: best ? 1.6 : 1)),
+    clipBehavior: Clip.antiAlias,
     child: InkWell(
-      borderRadius: BorderRadius.circular(12),
       onTap: () => Navigator.pop(context, x),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(children: [
-          SizedBox(
-            width: 50,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: CapsuleStack(count: recharges.indexOf(x) + 1, height: 26),
+      child: Stack(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 14, 8, 8),
+          child: Column(children: [
+            Expanded(child: FittedBox(child: RechargeArt(level: level, size: 96))),
+            Text(jetonsText(x.jetons),
+                style: text.titleMedium?.copyWith(fontWeight: FontWeight.w900, color: kGold)),
+            SizedBox(
+              height: 16,
+              child: plan.rechargeOff > 0
+                  ? Text(eur(x.priceEur),
+                      style: text.bodySmall
+                          ?.copyWith(decoration: TextDecoration.lineThrough, color: Colors.white54))
+                  : null,
+            ),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                    backgroundColor: kGold,
+                    foregroundColor: const Color(0xFF3B2A00),
+                    visualDensity: VisualDensity.compact),
+                onPressed: () => Navigator.pop(context, x),
+                child: Text(eur(price), style: const TextStyle(fontWeight: FontWeight.w800)),
+              ),
+            ),
+          ]),
+        ),
+        if (best)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              color: kGold,
+              child: Text(x.tag!.toUpperCase(),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 0.8, color: Color(0xFF3B2A00))),
             ),
           ),
-          const SizedBox(width: 6),
-          Expanded(child: Text(jetonsText(x.jetons), style: text.titleMedium)),
-          Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
-            if (plan.rechargeOff > 0)
-              Text(eur(x.priceEur),
-                  style: text.bodySmall?.copyWith(decoration: TextDecoration.lineThrough, color: Colors.white54)),
-            FilledButton.tonal(onPressed: () => Navigator.pop(context, x), child: Text(eur(price))),
-          ]),
-        ]),
-      ),
+      ]),
     ),
   );
 }
