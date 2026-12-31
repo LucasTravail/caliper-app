@@ -26,8 +26,8 @@ void main() {
   });
 
   test('the text of the notification', () {
-    expect(PrintWatch.progressText(45, 72, 'RUNNING'), '\u25B0\u25B0\u25B0\u25B0\u25B1\u25B1\u25B1\u25B1\u25B1\u25B1  45 %\nreste 1 h 12');
-    expect(PrintWatch.progressText(3, 9, 'PAUSE'), 'En pause  -  ${PrintWatch.gauge(3)}  3 %\nreste 9 min');
+    expect(PrintWatch.progressText(45, 72, 'RUNNING'), '\u25B0\u25B0\u25B0\u25B0\u25B1\u25B1\u25B1\u25B1\u25B1\u25B1  45 %\nReste 1 h 12');
+    expect(PrintWatch.progressText(3, 9, 'PAUSE'), 'En pause  -  ${PrintWatch.gauge(3)}  3 %\nReste 9 min');
     expect(PrintWatch.progressText(null, null, 'RUNNING'), 'Impression en cours');
     expect(PrintWatch.gauge(100), '\u25B0' * 10);
     expect(PrintWatch.gauge(0), '\u25B1' * 10);
@@ -52,8 +52,8 @@ void main() {
     await say({'gcode_state': 'FINISH', 'mc_percent': 100, 'mc_remaining_time': 0});
     await say({'gcode_state': 'FINISH'}); // told once
     expect(notes.log, [
-      'progress Impression : Entretoise de poignée | ${PrintWatch.gauge(10)}  10 %\nreste 50 min',
-      'progress Impression : Entretoise de poignée | ${PrintWatch.gauge(11)}  11 %\nreste 49 min',
+      'progress Impression : Entretoise de poignée | ${PrintWatch.gauge(10)}  10 %\nReste 50 min',
+      'progress Impression : Entretoise de poignée | ${PrintWatch.gauge(11)}  11 %\nReste 49 min',
       'over',
       'done Impression terminee | Entretoise de poignée est prete.',
     ]);

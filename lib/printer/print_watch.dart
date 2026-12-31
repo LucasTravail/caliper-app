@@ -49,7 +49,7 @@ class PrintWatch {
       ? '$min min'
       : '${min ~/ 60} h ${(min % 60).toString().padLeft(2, '0')}';
 
-  /// The text of the notification while it prints, on two lines: "▰▰▰▰▱▱▱▱▱▱  45 %", then "reste 1 h 12".
+  /// The text of the notification while it prints, on two lines: "▰▰▰▰▱▱▱▱▱▱  45 %", then "Reste 1 h 12".
   /// Only the time counts for the user (the layers say nothing); the gauge stands in for a progress bar, which the
   /// notification of the foreground service cannot show. The time goes below: beside the gauge it is cut off on a
   /// narrow phone (the notification shows its text whole when it is opened, the first line when it is closed).
@@ -61,7 +61,7 @@ class PrintWatch {
       if (p != null) '${gauge(p)}  $p %',
     ];
     final left = remainingMin != null && remainingMin > 0
-        ? 'reste ${duration(remainingMin)}'
+        ? 'Reste ${duration(remainingMin)}'
         : null;
     final lines = [if (top.isNotEmpty) top.join('  -  '), if (left != null) left];
     return lines.isEmpty ? 'Impression en cours' : lines.join('\n');
